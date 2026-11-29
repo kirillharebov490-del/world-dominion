@@ -317,6 +317,7 @@ func _country_anchor(country_name: String) -> Vector2:
     if not parsed is Dictionary:
         return Vector2(-999.0, -999.0)
     var wanted := _admin_country_name(country_name)
+    var best_polygon: Array = []
     var best_ring: Array = []
     for feature in parsed.get("features", []):
         var properties: Dictionary = feature.get("properties", {})
@@ -335,9 +336,17 @@ func _country_anchor(country_name: String) -> Vector2:
                 var outer: Array = polygon[0]
                 if outer.size() > best_ring.size():
                     best_ring = outer
-    if best_ring.is_empty():
+                    best_polygon = polygon
+        break
+    if best_ring.size() < 4:
         return Vector2(-999.0, -999.0)
+
+    # Unwrap longitudes so countries crossing the date line keep a compact bounding box.
     var first_lon := float(best_ring[0][0])
+    var min_lon := 999.0
+    var max_lon := -999.0
+    var min_lat := 999.0
+    var max_lat := -999.0
     var lat_total := 0.0
     var lon_total := 0.0
     for point in best_ring:
@@ -346,10 +355,35 @@ func _country_anchor(country_name: String) -> Vector2:
             lon -= 360.0
         while lon - first_lon < -180.0:
             lon += 360.0
+        var lat := float(point[1])
+        min_lon = minf(min_lon, lon)
+        max_lon = maxf(max_lon, lon)
+        min_lat = minf(min_lat, lat)
+        max_lat = maxf(max_lat, lat)
         lon_total += lon
-        lat_total += float(point[1])
-    var center_lon := wrapf(lon_total / float(best_ring.size()), -180.0, 180.0)
-    return Vector2(lat_total / float(best_ring.size()), center_lon)
+        lat_total += lat
+
+    var center_lon := lon_total / float(best_ring.size())
+    var center_lat := lat_total / float(best_ring.size())
+    if _point_in_country_polygon(center_lon, center_lat, best_polygon):
+        return Vector2(center_lat, wrapf(center_lon, -180.0, 180.0))
+
+    # A vertex-average can fall outside concave territories; search for an interior point.
+    for row in range(1, 40):
+        var test_lat := lerpf(min_lat, max_lat, float(row) / 40.0)
+        for column in range(1, 40):
+            var test_lon := lerpf(min_lon, max_lon, float(column) / 40.0)
+            if _point_in_country_polygon(test_lon, test_lat, best_polygon):
+                return Vector2(test_lat, wrapf(test_lon, -180.0, 180.0))
+    return Vector2(-999.0, -999.0)
+
+func _point_in_country_polygon(longitude: float, latitude: float, polygon: Array) -> bool:
+    if polygon.is_empty() or not _point_in_ring(longitude, latitude, polygon[0]):
+        return false
+    for hole_index in range(1, polygon.size()):
+        if _point_in_ring(longitude, latitude, polygon[hole_index]):
+            return false
+    return true
 
 func _add_city_marker(site: Dictionary, marker_number: int) -> void:
     var marker := Node3D.new()
