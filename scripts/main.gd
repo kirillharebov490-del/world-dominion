@@ -1385,21 +1385,6 @@ func _simulate_world_economy() -> void:
         var income := roundi(float(base_income) * (1.0 + float(tax - 10) * 0.02))
         var upkeep := cities * 10 + factories * 22 + power_plants * 13 + labs * 16 + oil_gas_sites * 26 + mines * 20 + farms * 7
         state["treasury"] = maxi(0, int(state.get("treasury", 1200)) + income - upkeep)
-        var people := int(state.get("population", 1000000))
-        var job_capacity := factories * 18000 + oil_gas_sites * 7000 + mines * 9000 + farms * 5000 + cities * 12000 + labs * 5000
-        var workforce := maxi(1, roundi(float(people) * 0.48))
-        var employment := clampi(62 + int(float(job_capacity) / float(workforce) * 22.0) + (4 if income >= upkeep else -5), 35, 96)
-        var education := int(state.get("education_level", 50))
-        if bool(state.get("government_policies", {}).get("Образование", false)) or bool(state.get("technologies", {}).get("Образование", false)):
-            education = mini(100, education + 1)
-        var wellbeing := clampi(35 + int(float(state_stability) * 0.25) + int(float(employment) * 0.25) + int(float(education) * 0.12) + (8 if food > 250 else (-12 if food < 50 else 0)), 10, 95)
-        var migration := clampi((wellbeing - 50) * 18 + (employment - 70) * 12, -1800, 1800)
-        var growth := maxi(-1000, roundi(float(people) * 0.00012) + cities * 900 + migration)
-        state["population"] = maxi(100000, people + growth)
-        state["employment_rate"] = employment
-        state["education_level"] = education
-        state["living_standard"] = wellbeing
-        state["migration_balance"] = migration
         state["science"] = int(state.get("science", 0)) + 3 + labs * 9 + (4 if bool(state.get("technologies", {}).get("Образование", false)) else 0)
         var deposits: Dictionary = state.get("natural_reserves", _country_natural_reserves(country_name)).duplicate(true)
         var fuel_output := mini(int(deposits.get("Топливо", 0)), oil_gas_sites * 40)
@@ -1417,6 +1402,21 @@ func _simulate_world_economy() -> void:
         state_resources["Материалы"] = clampi(materials, 0, 5000)
         state["resources"] = state_resources
         var state_stability := int(state.get("stability", 75))
+        var people := int(state.get("population", 1000000))
+        var job_capacity := factories * 18000 + oil_gas_sites * 7000 + mines * 9000 + farms * 5000 + cities * 12000 + labs * 5000
+        var workforce := maxi(1, roundi(float(people) * 0.48))
+        var employment := clampi(62 + int(float(job_capacity) / float(workforce) * 22.0) + (4 if income >= upkeep else -5), 35, 96)
+        var education := int(state.get("education_level", 50))
+        if bool(state.get("government_policies", {}).get("Образование", false)) or bool(state.get("technologies", {}).get("Образование", false)):
+            education = mini(100, education + 1)
+        var wellbeing := clampi(35 + int(float(state_stability) * 0.25) + int(float(employment) * 0.25) + int(float(education) * 0.12) + (8 if food > 250 else (-12 if food < 50 else 0)), 10, 95)
+        var migration := clampi((wellbeing - 50) * 18 + (employment - 70) * 12, -1800, 1800)
+        var growth := maxi(-1000, roundi(float(people) * 0.00012) + cities * 900 + migration)
+        state["population"] = maxi(100000, people + growth)
+        state["employment_rate"] = employment
+        state["education_level"] = education
+        state["living_standard"] = wellbeing
+        state["migration_balance"] = migration
         if income < upkeep:
             state_stability -= 1
         if food <= 0 or energy <= 0 or materials <= 0:
