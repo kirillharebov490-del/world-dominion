@@ -276,7 +276,7 @@ func _make_interface() -> void:
 
     var hint := Label.new()
     hint.text = "Проведите пальцем — вращение | Коснитесь страны — выбор"
-    hint.position = Vector2(18, 175)
+    hint.position = Vector2(18, 205)
     root.add_child(hint)
 
 func _add_build_button(parent: VBoxContainer, caption: String, kind: String, cost: int) -> void:
