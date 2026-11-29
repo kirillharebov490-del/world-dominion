@@ -50,6 +50,12 @@ var tax_rate: int = 10
 var budget_priority: String = "Сбалансированный"
 var tax_picker: OptionButton
 var priority_picker: OptionButton
+var country_cities: Array[Dictionary] = []
+var city_panel: PanelContainer
+var city_picker: OptionButton
+var city_info_label: Label
+var city_specialization_picker: OptionButton
+var city_name_input: LineEdit
 
 func _ready() -> void:
     randomize()
@@ -210,6 +216,11 @@ func _make_interface() -> void:
     country_picker.item_selected.connect(_on_country_selected)
     box.add_child(country_picker)
 
+    var cities_button := Button.new()
+    cities_button.text = "УПРАВЛЕНИЕ ГОРОДАМИ"
+    cities_button.pressed.connect(_toggle_city_panel)
+    box.add_child(cities_button)
+
     var profile_button := Button.new()
     profile_button.text = "ПРОФИЛЬ ГОСУДАРСТВА"
     profile_button.pressed.connect(_toggle_country_profile)
@@ -353,6 +364,51 @@ func _make_interface() -> void:
     close_policy_button.text = "ЗАКРЫТЬ"
     close_policy_button.pressed.connect(_toggle_policy_panel)
     policy_box.add_child(close_policy_button)
+
+    city_panel = PanelContainer.new()
+    city_panel.position = Vector2(300, 120)
+    city_panel.size = Vector2(620, 500)
+    city_panel.visible = false
+    root.add_child(city_panel)
+    var city_box := VBoxContainer.new()
+    city_box.add_theme_constant_override("separation", 9)
+    city_panel.add_child(city_box)
+    var city_title := Label.new()
+    city_title.text = "УПРАВЛЕНИЕ ГОРОДАМИ"
+    city_title.add_theme_font_size_override("font_size", 22)
+    city_box.add_child(city_title)
+    city_picker = OptionButton.new()
+    city_picker.item_selected.connect(_on_city_selected)
+    city_box.add_child(city_picker)
+    city_info_label = Label.new()
+    city_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    city_box.add_child(city_info_label)
+    var specialization_title := Label.new()
+    specialization_title.text = "СПЕЦИАЛИЗАЦИЯ ГОРОДА"
+    city_box.add_child(specialization_title)
+    city_specialization_picker = OptionButton.new()
+    for specialization in ["Жилой", "Промышленный", "Научный", "Сельскохозяйственный"]:
+        city_specialization_picker.add_item(specialization)
+    city_box.add_child(city_specialization_picker)
+    var apply_specialization_button := Button.new()
+    apply_specialization_button.text = "ИЗМЕНИТЬ СПЕЦИАЛИЗАЦИЮ"
+    apply_specialization_button.pressed.connect(_apply_city_specialization)
+    city_box.add_child(apply_specialization_button)
+    city_name_input = LineEdit.new()
+    city_name_input.placeholder_text = "Новое название города"
+    city_box.add_child(city_name_input)
+    var rename_city_button := Button.new()
+    rename_city_button.text = "ПЕРЕИМЕНОВАТЬ ГОРОД"
+    rename_city_button.pressed.connect(_rename_city)
+    city_box.add_child(rename_city_button)
+    var upgrade_city_button := Button.new()
+    upgrade_city_button.text = "УЛУЧШИТЬ ГОРОД — 250 казны и 100 материалов"
+    upgrade_city_button.pressed.connect(_upgrade_city)
+    city_box.add_child(upgrade_city_button)
+    var close_city_button := Button.new()
+    close_city_button.text = "ЗАКРЫТЬ"
+    close_city_button.pressed.connect(_toggle_city_panel)
+    city_box.add_child(close_city_button)
 
     profile_panel = PanelContainer.new()
     profile_panel.position = Vector2(350, 185)
@@ -669,10 +725,13 @@ func _place_city_marker() -> void:
     var ring_index := float(country_city_index + 1)
     var latitude := clampf(anchor.x + sin(ring_index * 2.4) * minf(1.2, ring_index * 0.22), -82.0, 82.0)
     var longitude := wrapf(anchor.y + cos(ring_index * 2.4) * minf(1.8, ring_index * 0.32), -180.0, 180.0)
-    var site := {"country": selected_country, "latitude": latitude, "longitude": longitude}
-    city_sites.append(site)
-    _add_city_marker(site, city_sites.size())
-    _log("Город размещён на глобусе: " + selected_country + ".")
+    var city_name := "Новый город " + str(country_cities.size() + 1)
+    var city := {"country": selected_country, "name": city_name, "population": 20000, "specialization": "Жилой", "level": 1, "latitude": latitude, "longitude": longitude}
+    country_cities.append(city)
+    city_sites.append(city.duplicate(true))
+    _add_city_marker(city, city_sites.size())
+    _refresh_city_panel()
+    _log("Основан город: " + city_name + ". Население: 20 000.")
 
 func _country_anchor(country_name: String) -> Vector2:
     var file := FileAccess.open("res://data/world_countries.geojson", FileAccess.READ)
@@ -771,7 +830,7 @@ func _add_city_marker(site: Dictionary, marker_number: int) -> void:
     mesh_instance.material_override = material
     marker.add_child(mesh_instance)
     var label := Label3D.new()
-    label.text = "Город " + str(marker_number)
+    label.text = str(site.get("name", "Город " + str(marker_number)))
     label.position = Vector3(0.0, 0.075, 0.0)
     label.font_size = 24
     label.pixel_size = 0.0018
@@ -780,6 +839,96 @@ func _add_city_marker(site: Dictionary, marker_number: int) -> void:
     marker.add_child(label)
     globe.add_child(marker)
     city_markers.append(marker)
+
+func _toggle_city_panel() -> void:
+    city_panel.visible = not city_panel.visible
+    if city_panel.visible:
+        profile_panel.visible = false
+        diplomacy_panel.visible = false
+        policy_panel.visible = false
+        _refresh_city_panel()
+
+func _on_city_selected(_index: int) -> void:
+    _refresh_city_panel()
+
+func _selected_city_index() -> int:
+    if country_cities.is_empty() or not is_instance_valid(city_picker):
+        return -1
+    return clampi(city_picker.selected, 0, country_cities.size() - 1)
+
+func _refresh_city_panel() -> void:
+    if not is_instance_valid(city_picker):
+        return
+    var previous := city_picker.selected
+    city_picker.clear()
+    for city in country_cities:
+        city_picker.add_item(str(city.get("name", "Город")))
+    if country_cities.is_empty():
+        city_info_label.text = "В этой стране пока нет городов. Постройте город, чтобы управлять его населением и развитием."
+        city_picker.disabled = true
+        return
+    city_picker.disabled = false
+    city_picker.select(clampi(previous, 0, country_cities.size() - 1))
+    var index := _selected_city_index()
+    var city: Dictionary = country_cities[index]
+    var level := int(city.get("level", 1))
+    city_info_label.text = "Город: " + str(city.get("name", "Город")) + "\nНаселение: " + _format_number(int(city.get("population", 20000))) + "\nУровень развития: " + str(level) + "/5\nСпециализация: " + str(city.get("specialization", "Жилой")) + "\n\nБонус специализации растёт с уровнем города."
+    var specialization := str(city.get("specialization", "Жилой"))
+    for option_index in range(city_specialization_picker.item_count):
+        if city_specialization_picker.get_item_text(option_index) == specialization:
+            city_specialization_picker.select(option_index)
+            break
+
+func _apply_city_specialization() -> void:
+    var index := _selected_city_index()
+    if index < 0:
+        _log("Сначала постройте город.")
+        return
+    country_cities[index]["specialization"] = city_specialization_picker.get_item_text(city_specialization_picker.selected)
+    _log("Специализация города " + str(country_cities[index].get("name", "")) + " изменена.")
+    _refresh_city_panel()
+    _save_game()
+
+func _rename_city() -> void:
+    var index := _selected_city_index()
+    var new_name := city_name_input.text.strip_edges()
+    if index < 0 or new_name.is_empty():
+        _log("Выберите город и введите новое название.")
+        return
+    country_cities[index]["name"] = new_name
+    for site_index in range(city_sites.size()):
+        var site: Dictionary = city_sites[site_index]
+        if str(site.get("country", "")) == selected_country and is_equal_approx(float(site.get("latitude", 0.0)), float(country_cities[index].get("latitude", 0.0))) and is_equal_approx(float(site.get("longitude", 0.0)), float(country_cities[index].get("longitude", 0.0))):
+            city_sites[site_index]["name"] = new_name
+            if site_index < city_markers.size() and is_instance_valid(city_markers[site_index]):
+                var label := city_markers[site_index].get_child(1) as Label3D
+                if is_instance_valid(label):
+                    label.text = new_name
+            break
+    city_name_input.clear()
+    _refresh_city_panel()
+    _log("Город переименован: " + new_name + ".")
+    _save_game()
+
+func _upgrade_city() -> void:
+    var index := _selected_city_index()
+    if index < 0:
+        _log("Сначала постройте город.")
+        return
+    var level := int(country_cities[index].get("level", 1))
+    if level >= 5:
+        _log("Город уже достиг максимального уровня.")
+        return
+    if treasury < 250 or int(resources["Материалы"]) < 100:
+        _log("Для улучшения нужны 250 казны и 100 материалов.")
+        return
+    treasury -= 250
+    resources["Материалы"] = int(resources["Материалы"]) - 100
+    country_cities[index]["level"] = level + 1
+    _log("Город улучшен до уровня " + str(level + 1) + ".")
+    _refresh_city_panel()
+    _refresh_ui()
+    _save_game()
 
 func _rebuild_city_markers() -> void:
     for marker in city_markers:
@@ -841,17 +990,33 @@ func _next_month() -> void:
                 trade_income += 40
             elif str(agreement_key).ends_with("|science"):
                 science_bonus += 3
-    var base_income: int = 100 + cities * 65 + factories * 95 + power_plants * 15 + _country_income_bonus() + industrial_bonus + trade_income
+    var base_income: int = 100 + cities * 65 + factories * 95 + power_plants * 15 + _country_income_bonus() + industrial_bonus + trade_income + city_income_bonus
     var income: int = int(round(float(base_income) * (1.0 + float(tax_rate - 10) * 0.02))) + priority_income_bonus
     var upkeep: int = cities * 10 + factories * 24 + power_plants * 14 + labs * 18 + policy_upkeep + priority_upkeep
     monthly_balance = income - upkeep
     treasury += monthly_balance
-    var research: int = 5 + labs * 12 + (5 if bool(technologies["Образование"]) else 0) + science_bonus + policy_science + priority_science_bonus
+    var research: int = 5 + labs * 12 + (5 if bool(technologies["Образование"]) else 0) + science_bonus + policy_science + priority_science_bonus + city_science_bonus
     science += research
     var population_growth: int = 2500 + cities * 1800 + (1200 if bool(technologies["Городское планирование"]) else 0)
+    var city_income_bonus := 0
+    var city_science_bonus := 0
+    var city_food_bonus := 0
+    var city_stability_bonus := 0
+    var city_population_growth := 0
+    for city in country_cities:
+        var level := int(city.get("level", 1))
+        var growth := 250 + level * 50
+        city["population"] = int(city.get("population", 20000)) + growth
+        city_population_growth += growth
+        match str(city.get("specialization", "Жилой")):
+            "Промышленный": city_income_bonus += 20 * level
+            "Научный": city_science_bonus += 2 * level
+            "Сельскохозяйственный": city_food_bonus += 20 * level
+            _: city_stability_bonus += 1 if level >= 2 else 0
+    population_growth += city_population_growth
     population += population_growth
 
-    var food_production: int = 20 + cities * 15
+    var food_production: int = 20 + cities * 15 + city_food_bonus
     var food_consumption: int = 10 + int(ceil(float(population) / 20000000.0))
     var energy_production: int = 25 + power_plants * 100
     var energy_consumption: int = 8 + cities * 5 + factories * 18 + labs * 10
@@ -872,6 +1037,8 @@ func _next_month() -> void:
         stability = mini(100, stability + policy_stability)
     if priority_stability_bonus > 0:
         stability = mini(100, stability + priority_stability_bonus)
+    if city_stability_bonus > 0:
+        stability = mini(100, stability + city_stability_bonus)
     if tax_rate >= 20:
         stability = maxi(0, stability - 1)
     elif tax_rate <= 5:
@@ -882,7 +1049,7 @@ func _next_month() -> void:
     _log("Ресурсы: продовольствие " + _signed(food_production - food_consumption) + ", энергия " + _signed(energy_production - energy_consumption) + ", материалы " + _signed(materials_production - materials_consumption) + ".")
     if resource_shortage:
         _log("Внимание: исчерпан один из стратегических ресурсов. Стабильность снизилась.")
-    _log("Наука +" + str(research) + " | Население +" + str(population_growth))
+    _log("Наука +" + str(research) + " | Население +" + str(population_growth) + " | Рост городов: +" + str(city_population_growth))
     if policy_upkeep > 0:
         _log("Государственные программы: содержание -" + str(policy_upkeep) + ".")
     _process_monthly_event()
@@ -937,6 +1104,7 @@ func _refresh_ui() -> void:
         resource_label.text = "Ресурсы: П " + str(resources["Продовольствие"]) + " | Э " + str(resources["Энергия"]) + " | М " + str(resources["Материалы"])
     _sync_government_pickers()
     _refresh_policy_ui()
+    _refresh_city_panel()
     if is_instance_valid(profile_info_label):
         var cities: int = int(buildings["Город"])
         var factories: int = int(buildings["Завод"])
@@ -983,7 +1151,8 @@ func _capture_current_country_state() -> void:
         "diplomacy_agreements": diplomacy_agreements.duplicate(true),
         "government_policies": government_policies.duplicate(true),
         "tax_rate": tax_rate,
-        "budget_priority": budget_priority
+        "budget_priority": budget_priority,
+        "cities": country_cities.duplicate(true)
     }
 
 func _new_country_state(country_name: String) -> Dictionary:
@@ -1036,7 +1205,8 @@ func _new_country_state(country_name: String) -> Dictionary:
         "diplomacy_agreements": {},
         "government_policies": {},
         "tax_rate": 10,
-        "budget_priority": "Сбалансированный"
+        "budget_priority": "Сбалансированный",
+        "cities": []
     }
 
 func _activate_country_state(country_name: String) -> void:
@@ -1063,7 +1233,12 @@ func _activate_country_state(country_name: String) -> void:
     government_policies = state.get("government_policies", {}).duplicate(true)
     tax_rate = int(state.get("tax_rate", 10))
     budget_priority = str(state.get("budget_priority", "Сбалансированный"))
+    country_cities.clear()
+    for city in state.get("cities", []):
+        if city is Dictionary:
+            country_cities.append(city.duplicate(true))
     _sync_government_pickers()
+    _refresh_city_panel()
 
 func _save_game() -> void:
     _capture_current_country_state()
@@ -1126,7 +1301,8 @@ func _load_game() -> void:
             "diplomacy_agreements": {},
             "government_policies": {},
             "tax_rate": 10,
-            "budget_priority": "Сбалансированный"
+            "budget_priority": "Сбалансированный",
+            "cities": []
         }
     else:
         _activate_country_state(selected_country)
@@ -1136,6 +1312,11 @@ func _load_game() -> void:
         if site is Dictionary:
             city_sites.append(site)
     _rebuild_city_markers()
+    if country_states.has(selected_country):
+        country_cities.clear()
+        for city in country_states[selected_country].get("cities", []):
+            if city is Dictionary:
+                country_cities.append(city.duplicate(true))
 
     if is_instance_valid(country_picker):
         var country_found := false
