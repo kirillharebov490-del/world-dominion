@@ -10,6 +10,9 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: barichello/godot-ci:4.4.1
+    env:
+      ANDROID_HOME: /usr/lib/android-sdk
+      ANDROID_SDK_ROOT: /usr/lib/android-sdk
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -18,8 +21,15 @@ jobs:
         run: |
           apt-get update
           apt-get install -y openjdk-17-jdk unzip wget
-          yes | sdkmanager --licenses
-          sdkmanager "platforms;android-33" "platforms;android-35" "build-tools;33.0.2" "build-tools;35.0.0" "platform-tools"
+          mkdir -p "$ANDROID_HOME"
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
+          sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "build-tools;35.0.1" "platforms;android-35" "cmdline-tools;latest" "cmake;3.10.2.4988404" "ndk;28.1.13356709"
+          echo "Installed Android SDK packages:"
+          sdkmanager --sdk_root="$ANDROID_HOME" --list_installed
+          echo "SDK root contents:"
+          ls -la "$ANDROID_HOME"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          test -x "$ANDROID_HOME/build-tools/35.0.1/apksigner"
 
       - name: Install Godot export templates
         run: |
@@ -47,7 +57,11 @@ jobs:
         run: godot --headless --editor --path . --quit
 
       - name: Export Android debug APK
-        run: godot --headless --verbose --path . --export-debug "Android" build/world-dominion-debug.apk
+        run: |
+          mkdir -p build
+          godot --headless --verbose --path . --export-debug "Android" build/world-dominion-debug.apk
+          test -s build/world-dominion-debug.apk
+          ls -lh build/world-dominion-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
