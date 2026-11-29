@@ -43,6 +43,9 @@ var diplomacy_target_picker: OptionButton
 var diplomacy_status_label: Label
 var diplomacy_relations: Dictionary = {}
 var diplomacy_agreements: Dictionary = {}
+var government_policies: Dictionary = {}
+var policy_panel: PanelContainer
+var policy_status_label: Label
 
 func _ready() -> void:
     randomize()
@@ -242,6 +245,11 @@ func _make_interface() -> void:
     diplomacy_button.pressed.connect(_toggle_diplomacy_panel)
     box.add_child(diplomacy_button)
 
+    var policy_button := Button.new()
+    policy_button.text = "ГОСУДАРСТВЕННЫЕ ПРОГРАММЫ"
+    policy_button.pressed.connect(_toggle_policy_panel)
+    box.add_child(policy_button)
+
     var menu_button := Button.new()
     menu_button.text = "ГЛАВНОЕ МЕНЮ"
     menu_button.pressed.connect(_show_main_menu)
@@ -286,6 +294,41 @@ func _make_interface() -> void:
     close_diplomacy.text = "ЗАКРЫТЬ"
     close_diplomacy.pressed.connect(_toggle_diplomacy_panel)
     diplomacy_box.add_child(close_diplomacy)
+
+    policy_panel = PanelContainer.new()
+    policy_panel.position = Vector2(330, 175)
+    policy_panel.size = Vector2(560, 390)
+    policy_panel.visible = false
+    root.add_child(policy_panel)
+    var policy_box := VBoxContainer.new()
+    policy_box.add_theme_constant_override("separation", 10)
+    policy_panel.add_child(policy_box)
+    var policy_title := Label.new()
+    policy_title.text = "ГОСУДАРСТВЕННЫЕ ПРОГРАММЫ"
+    policy_title.add_theme_font_size_override("font_size", 22)
+    policy_box.add_child(policy_title)
+    var policy_description := Label.new()
+    policy_description.text = "Единовременное финансирование запускает постоянную программу с ежемесячными расходами и бонусами."
+    policy_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    policy_box.add_child(policy_description)
+    policy_status_label = Label.new()
+    policy_box.add_child(policy_status_label)
+    var education_policy_button := Button.new()
+    education_policy_button.text = "ОБРАЗОВАНИЕ — запуск 160"
+    education_policy_button.pressed.connect(_activate_policy.bind("Образование"))
+    policy_box.add_child(education_policy_button)
+    var infrastructure_policy_button := Button.new()
+    infrastructure_policy_button.text = "ИНФРАСТРУКТУРА — запуск 180"
+    infrastructure_policy_button.pressed.connect(_activate_policy.bind("Инфраструктура"))
+    policy_box.add_child(infrastructure_policy_button)
+    var public_services_policy_button := Button.new()
+    public_services_policy_button.text = "ОБЩЕСТВЕННЫЕ СЛУЖБЫ — запуск 140"
+    public_services_policy_button.pressed.connect(_activate_policy.bind("Общественные службы"))
+    policy_box.add_child(public_services_policy_button)
+    var close_policy_button := Button.new()
+    close_policy_button.text = "ЗАКРЫТЬ"
+    close_policy_button.pressed.connect(_toggle_policy_panel)
+    policy_box.add_child(close_policy_button)
 
     profile_panel = PanelContainer.new()
     profile_panel.position = Vector2(350, 185)
@@ -367,8 +410,56 @@ func _toggle_diplomacy_panel() -> void:
     diplomacy_panel.visible = not diplomacy_panel.visible
     if diplomacy_panel.visible:
         profile_panel.visible = false
+        policy_panel.visible = false
         _refresh_diplomacy_ui()
     _refresh_ui()
+
+
+func _toggle_policy_panel() -> void:
+    policy_panel.visible = not policy_panel.visible
+    if policy_panel.visible:
+        profile_panel.visible = false
+        diplomacy_panel.visible = false
+    _refresh_policy_ui()
+
+
+func _activate_policy(policy_name: String) -> void:
+    var policy_data := {
+        "Образование": {"cost": 160, "upkeep": 12},
+        "Инфраструктура": {"cost": 180, "upkeep": 18},
+        "Общественные службы": {"cost": 140, "upkeep": 10}
+    }
+    if not policy_data.has(policy_name):
+        return
+    if bool(government_policies.get(policy_name, false)):
+        _log("Программа «" + policy_name + "» уже действует.")
+        return
+    var cost := int(policy_data[policy_name]["cost"])
+    if treasury < cost:
+        _log("Недостаточно средств для запуска программы «" + policy_name + "».")
+        return
+    treasury -= cost
+    government_policies[policy_name] = true
+    _log("Запущена государственная программа «" + policy_name + "». Ежемесячное содержание: " + str(int(policy_data[policy_name]["upkeep"])) + ".")
+    _refresh_policy_ui()
+    _refresh_ui()
+    _save_game()
+
+
+func _refresh_policy_ui() -> void:
+    if not is_instance_valid(policy_status_label):
+        return
+    var lines := ["Активные программы:"]
+    var any_active := false
+    for policy_name in ["Образование", "Инфраструктура", "Общественные службы"]:
+        if bool(government_policies.get(policy_name, false)):
+            any_active = true
+            lines.append("• " + policy_name + " — действует")
+    if not any_active:
+        lines.append("Пока нет активных программ.")
+    lines.append("\nБонусы за месяц: образование +4 науки; инфраструктура +20 материалов; общественные службы +2 стабильности.")
+    lines.append("Расходы на содержание: образование 12, инфраструктура 18, общественные службы 10.")
+    policy_status_label.text = "\n".join(lines)
 
 
 func _selected_diplomacy_target() -> String:
@@ -664,6 +755,19 @@ func _next_month() -> void:
     var industrial_bonus: int = 25 if bool(technologies["Индустриализация"]) else 0
     var trade_income := 0
     var science_bonus := 0
+    var policy_upkeep := 0
+    var policy_science := 0
+    var policy_materials := 0
+    var policy_stability := 0
+    if bool(government_policies.get("Образование", false)):
+        policy_upkeep += 12
+        policy_science += 4
+    if bool(government_policies.get("Инфраструктура", false)):
+        policy_upkeep += 18
+        policy_materials += 20
+    if bool(government_policies.get("Общественные службы", false)):
+        policy_upkeep += 10
+        policy_stability += 2
     for agreement_key in diplomacy_agreements.keys():
         if bool(diplomacy_agreements[agreement_key]):
             if str(agreement_key).ends_with("|trade"):
@@ -671,10 +775,10 @@ func _next_month() -> void:
             elif str(agreement_key).ends_with("|science"):
                 science_bonus += 3
     var income: int = 100 + cities * 65 + factories * 95 + power_plants * 15 + _country_income_bonus() + industrial_bonus + trade_income
-    var upkeep: int = cities * 10 + factories * 24 + power_plants * 14 + labs * 18
+    var upkeep: int = cities * 10 + factories * 24 + power_plants * 14 + labs * 18 + policy_upkeep
     monthly_balance = income - upkeep
     treasury += monthly_balance
-    var research: int = 5 + labs * 12 + (5 if bool(technologies["Образование"]) else 0) + science_bonus
+    var research: int = 5 + labs * 12 + (5 if bool(technologies["Образование"]) else 0) + science_bonus + policy_science
     science += research
     var population_growth: int = 2500 + cities * 1800 + (1200 if bool(technologies["Городское планирование"]) else 0)
     population += population_growth
@@ -687,7 +791,7 @@ func _next_month() -> void:
     var materials_consumption: int = cities * 8 + power_plants * 12 + labs * 10
     resources["Продовольствие"] = maxi(0, int(resources["Продовольствие"]) + food_production - food_consumption)
     resources["Энергия"] = maxi(0, int(resources["Энергия"]) + energy_production - energy_consumption)
-    resources["Материалы"] = maxi(0, int(resources["Материалы"]) + materials_production - materials_consumption)
+    resources["Материалы"] = maxi(0, int(resources["Материалы"]) + materials_production - materials_consumption + policy_materials)
     var resource_shortage := int(resources["Продовольствие"]) == 0 or int(resources["Энергия"]) == 0 or int(resources["Материалы"]) == 0
 
     if monthly_balance < 0:
@@ -696,13 +800,18 @@ func _next_month() -> void:
         stability = mini(100, stability + 1)
     if resource_shortage:
         stability = maxi(0, stability - 3)
+    if policy_stability > 0:
+        stability = mini(100, stability + policy_stability)
 
     _log("Итоги месяца: доход +" + str(income) + ", содержание -" + str(upkeep) + ", баланс " + str(monthly_balance) + ".")
     _log("Ресурсы: продовольствие " + _signed(food_production - food_consumption) + ", энергия " + _signed(energy_production - energy_consumption) + ", материалы " + _signed(materials_production - materials_consumption) + ".")
     if resource_shortage:
         _log("Внимание: исчерпан один из стратегических ресурсов. Стабильность снизилась.")
     _log("Наука +" + str(research) + " | Население +" + str(population_growth))
+    if policy_upkeep > 0:
+        _log("Государственные программы: содержание -" + str(policy_upkeep) + ".")
     _process_monthly_event()
+    _refresh_policy_ui()
     _refresh_ui()
     _save_game()
 
@@ -751,6 +860,7 @@ func _refresh_ui() -> void:
         population_label.text = "Население: " + _format_number(population)
         economy_label.text = "Баланс за месяц: " + _signed(monthly_balance) + " | Технологии: " + str(_technology_count()) + "/3"
         resource_label.text = "Ресурсы: П " + str(resources["Продовольствие"]) + " | Э " + str(resources["Энергия"]) + " | М " + str(resources["Материалы"])
+    _refresh_policy_ui()
     if is_instance_valid(profile_info_label):
         var cities: int = int(buildings["Город"])
         var factories: int = int(buildings["Завод"])
@@ -794,7 +904,8 @@ func _capture_current_country_state() -> void:
         "technologies": technologies.duplicate(true),
         "resources": resources.duplicate(true),
         "diplomacy_relations": diplomacy_relations.duplicate(true),
-        "diplomacy_agreements": diplomacy_agreements.duplicate(true)
+        "diplomacy_agreements": diplomacy_agreements.duplicate(true),
+        "government_policies": government_policies.duplicate(true)
     }
 
 func _new_country_state(country_name: String) -> Dictionary:
@@ -844,7 +955,8 @@ func _new_country_state(country_name: String) -> Dictionary:
         "technologies": {"Индустриализация": false, "Образование": false, "Городское планирование": false},
         "resources": {"Продовольствие": 500, "Энергия": 500, "Материалы": 500},
         "diplomacy_relations": {},
-        "diplomacy_agreements": {}
+        "diplomacy_agreements": {},
+        "government_policies": {}
     }
 
 func _activate_country_state(country_name: String) -> void:
@@ -868,6 +980,7 @@ func _activate_country_state(country_name: String) -> void:
     state["resources"] = resources.duplicate(true)
     diplomacy_relations = state.get("diplomacy_relations", {}).duplicate(true)
     diplomacy_agreements = state.get("diplomacy_agreements", {}).duplicate(true)
+    government_policies = state.get("government_policies", {}).duplicate(true)
 
 func _save_game() -> void:
     _capture_current_country_state()
@@ -927,7 +1040,8 @@ func _load_game() -> void:
             "technologies": technologies.duplicate(true),
             "resources": resources.duplicate(true),
             "diplomacy_relations": {},
-            "diplomacy_agreements": {}
+            "diplomacy_agreements": {},
+            "government_policies": {}
         }
     else:
         _activate_country_state(selected_country)
