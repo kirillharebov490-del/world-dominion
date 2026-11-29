@@ -53,6 +53,14 @@ jobs:
           export/android/debug_keystore_pass = "android"
           EOF
 
+      - name: Download Natural Earth country boundaries
+        run: |
+          mkdir -p data
+          wget -q https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_110m_admin_0_countries.geojson -O data/world_countries.geojson
+          test -s data/world_countries.geojson
+          echo "Country boundary data:"
+          ls -lh data/world_countries.geojson
+
       - name: Validate project
         run: godot --headless --editor --path . --quit
 
