@@ -150,7 +150,7 @@ func _make_interface() -> void:
 
     var header := PanelContainer.new()
     header.position = Vector2(18, 16)
-    header.size = Vector2(490, 150)
+    header.size = Vector2(490, 180)
     root.add_child(header)
     var header_box := VBoxContainer.new()
     header.add_child(header_box)
@@ -323,13 +323,31 @@ func _build(kind: String, cost: int) -> void:
     if treasury < cost:
         _log("Недостаточно средств для строительства: " + kind)
         return
+    var material_cost := _building_material_cost(kind)
+    if int(resources["Материалы"]) < material_cost:
+        _log("Недостаточно материалов для строительства: " + kind + ". Требуется: " + str(material_cost))
+        return
     treasury -= cost
+    resources["Материалы"] = int(resources["Материалы"]) - material_cost
     buildings[kind] = int(buildings.get(kind, 0)) + 1
     if kind == "Город":
         _place_city_marker()
-    _log("Построено: " + kind + ". Теперь объектов: " + str(buildings[kind]))
+    _log("Построено: " + kind + ". Использовано материалов: " + str(material_cost) + ". Теперь объектов: " + str(buildings[kind]))
     _refresh_ui()
     _save_game()
+
+func _building_material_cost(kind: String) -> int:
+    match kind:
+        "Город":
+            return 30
+        "Завод":
+            return 55
+        "Электростанция":
+            return 45
+        "Научный центр":
+            return 35
+        _:
+            return 0
 
 func _place_city_marker() -> void:
     var anchor := _country_anchor(selected_country)
@@ -545,7 +563,7 @@ func _refresh_ui() -> void:
         var labs: int = int(buildings["Научный центр"])
         var industry_index: int = factories * 100 + power_plants * 80 + labs * 60
         var economy_index: int = treasury + factories * 95 + cities * 65 + power_plants * 15
-        profile_info_label.text = "Государство: " + selected_country + "\\n" + "Население: " + _format_number(population) + "\\n" + "Казна: " + _format_number(treasury) + " | Наука: " + str(science) + "\\n\\n" + "СТРАТЕГИЧЕСКИЕ РЕСУРСЫ\\n" + "Продовольствие: " + str(resources["Продовольствие"]) + "\\n" + "Энергия: " + str(resources["Энергия"]) + "\\n" + "Материалы: " + str(resources["Материалы"]) + "\\n\\n" + "ИНФРАСТРУКТУРА\\n" + "Города: " + str(cities) + " | Заводы: " + str(factories) + "\\n" + "Электростанции: " + str(power_plants) + " | Научные центры: " + str(labs) + "\\n" + "Индекс промышленности: " + str(industry_index) + "\\n" + "Игровой индекс экономики: " + str(economy_index) + "\\n" + "Стабильность: " + str(stability) + "%"
+        profile_info_label.text = "Государство: " + selected_country + "\n" + "Население: " + _format_number(population) + "\n" + "Казна: " + _format_number(treasury) + " | Наука: " + str(science) + "\n\n" + "СТРАТЕГИЧЕСКИЕ РЕСУРСЫ\n" + "Продовольствие: " + str(resources["Продовольствие"]) + "\n" + "Энергия: " + str(resources["Энергия"]) + "\n" + "Материалы: " + str(resources["Материалы"]) + "\n\n" + "ИНФРАСТРУКТУРА\n" + "Города: " + str(cities) + " | Заводы: " + str(factories) + "\n" + "Электростанции: " + str(power_plants) + " | Научные центры: " + str(labs) + "\n" + "Индекс промышленности: " + str(industry_index) + "\n" + "Игровой индекс экономики: " + str(economy_index) + "\n" + "Стабильность: " + str(stability) + "%"
 
 func _signed(value: int) -> String:
     return ("+" if value >= 0 else "") + str(value)
