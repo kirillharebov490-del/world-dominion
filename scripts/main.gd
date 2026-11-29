@@ -56,6 +56,9 @@ var city_picker: OptionButton
 var city_info_label: Label
 var city_specialization_picker: OptionButton
 var city_name_input: LineEdit
+var objective_label: Label
+var victory_panel: PanelContainer
+var campaign_won: bool = false
 
 func _ready() -> void:
     randomize()
@@ -176,7 +179,7 @@ func _make_interface() -> void:
 
     var header := PanelContainer.new()
     header.position = Vector2(18, 16)
-    header.size = Vector2(490, 180)
+    header.size = Vector2(490, 208)
     root.add_child(header)
     var header_box := VBoxContainer.new()
     header.add_child(header_box)
@@ -194,6 +197,10 @@ func _make_interface() -> void:
     header_box.add_child(economy_label)
     resource_label = Label.new()
     header_box.add_child(resource_label)
+    objective_label = Label.new()
+    objective_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    objective_label.add_theme_font_size_override("font_size", 13)
+    header_box.add_child(objective_label)
 
     var controls := PanelContainer.new()
     controls.anchor_left = 1.0
@@ -409,6 +416,36 @@ func _make_interface() -> void:
     close_city_button.text = "ЗАКРЫТЬ"
     close_city_button.pressed.connect(_toggle_city_panel)
     city_box.add_child(close_city_button)
+
+    victory_panel = PanelContainer.new()
+    victory_panel.anchor_left = 0.5
+    victory_panel.anchor_right = 0.5
+    victory_panel.anchor_top = 0.5
+    victory_panel.anchor_bottom = 0.5
+    victory_panel.offset_left = -230
+    victory_panel.offset_right = 230
+    victory_panel.offset_top = -115
+    victory_panel.offset_bottom = 115
+    victory_panel.z_index = 30
+    victory_panel.visible = false
+    root.add_child(victory_panel)
+    var victory_box := VBoxContainer.new()
+    victory_box.add_theme_constant_override("separation", 12)
+    victory_panel.add_child(victory_box)
+    var victory_title := Label.new()
+    victory_title.text = "КАМПАНИЯ ЗАВЕРШЕНА"
+    victory_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    victory_title.add_theme_font_size_override("font_size", 24)
+    victory_box.add_child(victory_title)
+    var victory_text := Label.new()
+    victory_text.text = "Вы достигли целей развития государства. Теперь можно продолжить игру в свободном режиме."
+    victory_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    victory_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    victory_box.add_child(victory_text)
+    var victory_close := Button.new()
+    victory_close.text = "ПРОДОЛЖИТЬ ИГРУ"
+    victory_close.pressed.connect(func(): victory_panel.visible = false)
+    victory_box.add_child(victory_close)
 
     profile_panel = PanelContainer.new()
     profile_panel.position = Vector2(350, 185)
@@ -990,14 +1027,6 @@ func _next_month() -> void:
                 trade_income += 40
             elif str(agreement_key).ends_with("|science"):
                 science_bonus += 3
-    var base_income: int = 100 + cities * 65 + factories * 95 + power_plants * 15 + _country_income_bonus() + industrial_bonus + trade_income + city_income_bonus
-    var income: int = int(round(float(base_income) * (1.0 + float(tax_rate - 10) * 0.02))) + priority_income_bonus
-    var upkeep: int = cities * 10 + factories * 24 + power_plants * 14 + labs * 18 + policy_upkeep + priority_upkeep
-    monthly_balance = income - upkeep
-    treasury += monthly_balance
-    var research: int = 5 + labs * 12 + (5 if bool(technologies["Образование"]) else 0) + science_bonus + policy_science + priority_science_bonus + city_science_bonus
-    science += research
-    var population_growth: int = 2500 + cities * 1800 + (1200 if bool(technologies["Городское планирование"]) else 0)
     var city_income_bonus := 0
     var city_science_bonus := 0
     var city_food_bonus := 0
@@ -1013,7 +1042,15 @@ func _next_month() -> void:
             "Научный": city_science_bonus += 2 * level
             "Сельскохозяйственный": city_food_bonus += 20 * level
             _: city_stability_bonus += 1 if level >= 2 else 0
-    population_growth += city_population_growth
+
+    var base_income: int = 100 + cities * 65 + factories * 95 + power_plants * 15 + _country_income_bonus() + industrial_bonus + trade_income + city_income_bonus
+    var income: int = int(round(float(base_income) * (1.0 + float(tax_rate - 10) * 0.02))) + priority_income_bonus
+    var upkeep: int = cities * 10 + factories * 24 + power_plants * 14 + labs * 18 + policy_upkeep + priority_upkeep
+    monthly_balance = income - upkeep
+    treasury += monthly_balance
+    var research: int = 5 + labs * 12 + (5 if bool(technologies["Образование"]) else 0) + science_bonus + policy_science + priority_science_bonus + city_science_bonus
+    science += research
+    var population_growth: int = 2500 + cities * 1800 + (1200 if bool(technologies["Городское планирование"]) else 0) + city_population_growth
     population += population_growth
 
     var food_production: int = 20 + cities * 15 + city_food_bonus
@@ -1053,9 +1090,29 @@ func _next_month() -> void:
     if policy_upkeep > 0:
         _log("Государственные программы: содержание -" + str(policy_upkeep) + ".")
     _process_monthly_event()
+    _check_campaign_objective()
     _refresh_policy_ui()
     _refresh_ui()
     _save_game()
+
+func _check_campaign_objective() -> void:
+    if game_mode != "Кампания" or campaign_won:
+        return
+    var city_count := int(buildings.get("Город", 0))
+    var tech_count := _technology_count()
+    var achieved := city_count >= 3 and tech_count >= 2 and treasury >= 1500 and stability >= 60
+    if achieved:
+        campaign_won = true
+        _log("ПОБЕДА: выполнены цели кампании! Вы развили три города, изучили две технологии и укрепили экономику.")
+        if is_instance_valid(victory_panel):
+            victory_panel.visible = true
+
+func _campaign_objective_text() -> String:
+    if game_mode != "Кампания":
+        return "Песочница: свободная игра"
+    if campaign_won:
+        return "Кампания пройдена — можно продолжать развитие"
+    return "Цели: города " + str(int(buildings.get("Город", 0))) + "/3 | технологии " + str(_technology_count()) + "/2 | казна " + _format_number(treasury) + "/1 500 | стабильность " + str(stability) + "%/60%"
 
 func _process_monthly_event() -> void:
     if randi_range(1, 100) > 35:
@@ -1102,6 +1159,7 @@ func _refresh_ui() -> void:
         population_label.text = "Население: " + _format_number(population)
         economy_label.text = "Баланс за месяц: " + _signed(monthly_balance) + " | Технологии: " + str(_technology_count()) + "/3"
         resource_label.text = "Ресурсы: П " + str(resources["Продовольствие"]) + " | Э " + str(resources["Энергия"]) + " | М " + str(resources["Материалы"])
+        objective_label.text = _campaign_objective_text()
     _sync_government_pickers()
     _refresh_policy_ui()
     _refresh_city_panel()
@@ -1251,6 +1309,7 @@ func _save_game() -> void:
     save.set_value("world", "year", year)
     save.set_value("world", "selected_country", selected_country)
     save.set_value("world", "game_mode", game_mode)
+    save.set_value("world", "campaign_won", campaign_won)
     save.set_value("world", "monthly_balance", monthly_balance)
     save.set_value("world", "buildings", buildings)
     save.set_value("world", "technologies", technologies)
@@ -1277,6 +1336,7 @@ func _load_game() -> void:
     year = int(save.get_value("world", "year", year))
     selected_country = str(save.get_value("world", "selected_country", selected_country))
     game_mode = str(save.get_value("world", "game_mode", "Песочница"))
+    campaign_won = bool(save.get_value("world", "campaign_won", false))
     monthly_balance = int(save.get_value("world", "monthly_balance", monthly_balance))
     var saved_technologies: Dictionary = save.get_value("world", "technologies", technologies)
     for key in technologies.keys():
@@ -1329,6 +1389,8 @@ func _load_game() -> void:
             country_picker.add_item(selected_country)
             country_picker.select(country_picker.item_count - 1)
     _refresh_ui()
+    if campaign_won and is_instance_valid(victory_panel):
+        victory_panel.visible = true
     _log("Сохранение загружено.")
 
 func _create_main_menu() -> void:
@@ -1403,6 +1465,9 @@ func _create_main_menu() -> void:
 
 func _start_new_game(mode: String) -> void:
     game_mode = mode
+    campaign_won = false
+    if is_instance_valid(victory_panel):
+        victory_panel.visible = false
     selected_country = menu_country_picker.get_item_text(menu_country_picker.selected)
     month = 1
     year = 2026
