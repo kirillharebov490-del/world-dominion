@@ -1390,6 +1390,7 @@ func _simulate_world_economy() -> void:
         var fuel_output := mini(int(deposits.get("Топливо", 0)), oil_gas_sites * 40)
         var ore_output := mini(int(deposits.get("Руды", 0)), mines * 30)
         var farm_output := mini(int(deposits.get("Плодородные земли", 0)), farms * 45)
+        var people := int(state.get("population", 1000000))
         deposits["Топливо"] = maxi(0, int(deposits.get("Топливо", 0)) - fuel_output)
         deposits["Руды"] = maxi(0, int(deposits.get("Руды", 0)) - ore_output)
         # Arable land remains available; farms do not exhaust the soil reserve.
@@ -1402,7 +1403,6 @@ func _simulate_world_economy() -> void:
         state_resources["Материалы"] = clampi(materials, 0, 5000)
         state["resources"] = state_resources
         var state_stability := int(state.get("stability", 75))
-        var people := int(state.get("population", 1000000))
         var job_capacity := factories * 18000 + oil_gas_sites * 7000 + mines * 9000 + farms * 5000 + cities * 12000 + labs * 5000
         var workforce := maxi(1, roundi(float(people) * 0.48))
         var employment := clampi(62 + int(float(job_capacity) / float(workforce) * 22.0) + (4 if income >= upkeep else -5), 35, 96)
