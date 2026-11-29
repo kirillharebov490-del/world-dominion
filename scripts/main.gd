@@ -153,8 +153,8 @@ func _next_month() -> void:
     if month > 12:
         month = 1
         year += 1
-    var income := 100 + buildings["Город"] * 35 + buildings["Завод"] * 55 + buildings["Электростанция"] * 25
-    var research := 5 + buildings["Научный центр"] * 12
+    var income: int = 100 + int(buildings["Город"]) * 35 + int(buildings["Завод"]) * 55 + int(buildings["Электростанция"]) * 25
+    var research: int = 5 + int(buildings["Научный центр"]) * 12
     treasury += income
     science += research
     stability = clampi(stability + 1, 0, 100)
@@ -172,7 +172,7 @@ func _month_name(value: int) -> String:
 
 func _log(message: String) -> void:
     if is_instance_valid(log_label):
-        log_label.append_text("• " + message + "\n")
+        log_label.append_text("• " + message + "\\n")
 
 func _input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
