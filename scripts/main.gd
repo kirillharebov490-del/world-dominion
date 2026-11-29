@@ -19,6 +19,7 @@ var economy_label: Label
 var log_label: RichTextLabel
 var globe: MeshInstance3D
 var borders: MeshInstance3D
+var country_highlight: MeshInstance3D
 var country_picker: OptionButton
 var camera: Camera3D
 var dragging: bool = false
