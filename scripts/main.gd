@@ -382,7 +382,13 @@ func _refresh_diplomacy_ui(_index: int = -1) -> void:
         return
     var target := _selected_diplomacy_target()
     if target == selected_country:
-        diplomacy_status_label.text = "Выберите другую страну."
+        for index in range(diplomacy_target_picker.item_count):
+            if diplomacy_target_picker.get_item_text(index) != selected_country:
+                diplomacy_target_picker.select(index)
+                target = diplomacy_target_picker.get_item_text(index)
+                break
+    if target == selected_country:
+        diplomacy_status_label.text = "Нет доступной страны для переговоров."
         return
     var relation := int(diplomacy_relations.get(target, 50))
     var trade_key := target + "|trade"
