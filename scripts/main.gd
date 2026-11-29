@@ -23,6 +23,10 @@ var camera: Camera3D
 var dragging: bool = false
 var press_position: Vector2 = Vector2.ZERO
 var press_moved: bool = false
+var city_sites: Array[Dictionary] = []
+var city_markers: Array[Node3D] = []
+var touch_points: Dictionary = {}
+var pinch_distance: float = 0.0
 
 func _ready() -> void:
     _make_world()
@@ -216,6 +220,27 @@ func _make_interface() -> void:
     log_label.scroll_following = true
     log_panel.add_child(log_label)
 
+    var zoom_box := HBoxContainer.new()
+    zoom_box.anchor_left = 0.5
+    zoom_box.anchor_right = 0.5
+    zoom_box.anchor_top = 1.0
+    zoom_box.anchor_bottom = 1.0
+    zoom_box.offset_left = -62
+    zoom_box.offset_right = 62
+    zoom_box.offset_top = -76
+    zoom_box.offset_bottom = -24
+    root.add_child(zoom_box)
+    var zoom_out := Button.new()
+    zoom_out.text = "−"
+    zoom_out.custom_minimum_size = Vector2(56, 48)
+    zoom_out.pressed.connect(_zoom_out)
+    zoom_box.add_child(zoom_out)
+    var zoom_in := Button.new()
+    zoom_in.text = "+"
+    zoom_in.custom_minimum_size = Vector2(56, 48)
+    zoom_in.pressed.connect(_zoom_in)
+    zoom_box.add_child(zoom_in)
+
     var hint := Label.new()
     hint.text = "Проведите пальцем — вращение | Коснитесь страны — выбор"
     hint.position = Vector2(18, 175)
@@ -261,9 +286,115 @@ func _build(kind: String, cost: int) -> void:
         return
     treasury -= cost
     buildings[kind] = int(buildings.get(kind, 0)) + 1
+    if kind == "Город":
+        _place_city_marker()
     _log("Построено: " + kind + ". Теперь объектов: " + str(buildings[kind]))
     _refresh_ui()
     _save_game()
+
+func _place_city_marker() -> void:
+    var anchor := _country_anchor(selected_country)
+    if anchor == Vector2(-999.0, -999.0):
+        _log("Не удалось определить место для города в этой стране.")
+        return
+    var country_city_index := 0
+    for site in city_sites:
+        if str(site.get("country", "")) == selected_country:
+            country_city_index += 1
+    var ring_index := float(country_city_index + 1)
+    var latitude := clampf(anchor.x + sin(ring_index * 2.4) * minf(1.2, ring_index * 0.22), -82.0, 82.0)
+    var longitude := wrapf(anchor.y + cos(ring_index * 2.4) * minf(1.8, ring_index * 0.32), -180.0, 180.0)
+    var site := {"country": selected_country, "latitude": latitude, "longitude": longitude}
+    city_sites.append(site)
+    _add_city_marker(site, city_sites.size())
+    _log("Город размещён на глобусе: " + selected_country + ".")
+
+func _country_anchor(country_name: String) -> Vector2:
+    var file := FileAccess.open("res://data/world_countries.geojson", FileAccess.READ)
+    if file == null:
+        return Vector2(-999.0, -999.0)
+    var parsed: Variant = JSON.parse_string(file.get_as_text())
+    if not parsed is Dictionary:
+        return Vector2(-999.0, -999.0)
+    var wanted := _admin_country_name(country_name)
+    var best_ring: Array = []
+    for feature in parsed.get("features", []):
+        var properties: Dictionary = feature.get("properties", {})
+        if str(properties.get("ADMIN", "")) != wanted:
+            continue
+        var geometry: Dictionary = feature.get("geometry", {})
+        var geometry_type := str(geometry.get("type", ""))
+        var coordinates: Variant = geometry.get("coordinates", [])
+        var polygons: Array = []
+        if geometry_type == "Polygon":
+            polygons.append(coordinates)
+        elif geometry_type == "MultiPolygon":
+            polygons = coordinates
+        for polygon in polygons:
+            if polygon is Array and not polygon.is_empty():
+                var outer: Array = polygon[0]
+                if outer.size() > best_ring.size():
+                    best_ring = outer
+    if best_ring.is_empty():
+        return Vector2(-999.0, -999.0)
+    var first_lon := float(best_ring[0][0])
+    var lat_total := 0.0
+    var lon_total := 0.0
+    for point in best_ring:
+        var lon := float(point[0])
+        while lon - first_lon > 180.0:
+            lon -= 360.0
+        while lon - first_lon < -180.0:
+            lon += 360.0
+        lon_total += lon
+        lat_total += float(point[1])
+    var center_lon := wrapf(lon_total / float(best_ring.size()), -180.0, 180.0)
+    return Vector2(lat_total / float(best_ring.size()), center_lon)
+
+func _add_city_marker(site: Dictionary, marker_number: int) -> void:
+    var marker := Node3D.new()
+    marker.name = "CityMarker_" + str(marker_number)
+    var lat := float(site.get("latitude", 0.0))
+    var lon := float(site.get("longitude", 0.0))
+    marker.position = _geo_to_sphere(lon, lat) * 1.012
+    var mesh_instance := MeshInstance3D.new()
+    var sphere := SphereMesh.new()
+    sphere.radius = 0.035
+    sphere.height = 0.07
+    sphere.radial_segments = 12
+    sphere.rings = 8
+    mesh_instance.mesh = sphere
+    var material := StandardMaterial3D.new()
+    material.albedo_color = Color(1.0, 0.72, 0.24)
+    material.emission_enabled = true
+    material.emission = Color(1.0, 0.42, 0.08)
+    material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    mesh_instance.material_override = material
+    marker.add_child(mesh_instance)
+    var label := Label3D.new()
+    label.text = "Город " + str(marker_number)
+    label.position = Vector3(0.0, 0.075, 0.0)
+    label.font_size = 24
+    label.pixel_size = 0.0018
+    label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+    label.modulate = Color(1.0, 0.88, 0.62)
+    marker.add_child(label)
+    globe.add_child(marker)
+    city_markers.append(marker)
+
+func _rebuild_city_markers() -> void:
+    for marker in city_markers:
+        if is_instance_valid(marker):
+            marker.queue_free()
+    city_markers.clear()
+    for index in range(city_sites.size()):
+        _add_city_marker(city_sites[index], index + 1)
+
+func _zoom_in() -> void:
+    camera.position.z = maxf(4.0, camera.position.z - 0.55)
+
+func _zoom_out() -> void:
+    camera.position.z = minf(12.0, camera.position.z + 0.55)
 
 func _next_month() -> void:
     month += 1
@@ -350,6 +481,7 @@ func _save_game() -> void:
     save.set_value("world", "monthly_balance", monthly_balance)
     save.set_value("world", "buildings", buildings)
     save.set_value("world", "technologies", technologies)
+    save.set_value("world", "city_sites", city_sites)
     var result := save.save("user://world_dominion_save.cfg")
     if result == OK:
         _log("Игра сохранена.")
@@ -377,6 +509,12 @@ func _load_game() -> void:
     var saved_buildings: Dictionary = save.get_value("world", "buildings", buildings)
     for key in buildings.keys():
         buildings[key] = int(saved_buildings.get(key, 0))
+    var saved_city_sites: Array = save.get_value("world", "city_sites", [])
+    city_sites.clear()
+    for site in saved_city_sites:
+        if site is Dictionary:
+            city_sites.append(site)
+    _rebuild_city_markers()
 
     if is_instance_valid(country_picker):
         for index in range(country_picker.item_count):
@@ -393,18 +531,43 @@ func _log(message: String) -> void:
 func _input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
         if event.pressed:
-            dragging = true
-            press_position = event.position
-            press_moved = false
+            touch_points[event.index] = event.position
+            if touch_points.size() == 1:
+                dragging = true
+                press_position = event.position
+                press_moved = false
+            elif touch_points.size() == 2:
+                dragging = false
+                press_moved = true
+                var points: Array = touch_points.values()
+                pinch_distance = points[0].distance_to(points[1])
         else:
-            if dragging and not press_moved:
+            if touch_points.size() == 1 and dragging and not press_moved:
                 _select_country_at(event.position)
-            dragging = false
-    elif event is InputEventScreenDrag and dragging:
-        if event.position.distance_to(press_position) > 12.0:
-            press_moved = true
-        globe.rotate_y(-event.relative.x * 0.005)
-        globe.rotate_x(-event.relative.y * 0.005)
+            touch_points.erase(event.index)
+            if touch_points.size() < 2:
+                pinch_distance = 0.0
+            if touch_points.is_empty():
+                dragging = false
+            elif touch_points.size() == 1:
+                var remaining: Vector2 = touch_points.values()[0]
+                press_position = remaining
+                dragging = true
+                press_moved = true
+    elif event is InputEventScreenDrag:
+        if touch_points.has(event.index):
+            touch_points[event.index] = event.position
+        if touch_points.size() >= 2:
+            var points: Array = touch_points.values()
+            var new_distance: float = points[0].distance_to(points[1])
+            if pinch_distance > 0.0:
+                camera.position.z = clampf(camera.position.z - (new_distance - pinch_distance) * 0.012, 4.0, 12.0)
+            pinch_distance = new_distance
+        elif dragging:
+            if event.position.distance_to(press_position) > 12.0:
+                press_moved = true
+            globe.rotate_y(-event.relative.x * 0.005)
+            globe.rotate_x(-event.relative.y * 0.005)
     elif event is InputEventMouseButton:
         if event.button_index == MOUSE_BUTTON_LEFT:
             if event.pressed:
@@ -416,9 +579,9 @@ func _input(event: InputEvent) -> void:
                     _select_country_at(event.position)
                 dragging = false
         elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
-            camera.position.z = maxf(4.0, camera.position.z - 0.45)
+            _zoom_in()
         elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-            camera.position.z = minf(12.0, camera.position.z + 0.45)
+            _zoom_out()
     elif event is InputEventMouseMotion and dragging:
         if event.position.distance_to(press_position) > 12.0:
             press_moved = true
