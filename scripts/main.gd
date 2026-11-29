@@ -29,6 +29,7 @@ func _ready() -> void:
     _make_interface()
     _load_country_borders()
     _load_game()
+    _update_country_highlight()
     _refresh_ui()
     _log("WORLD DOMINION запущена. Ваш прогресс сохраняется автоматически.")
 
@@ -250,6 +251,7 @@ func _research_technology(technology: String, cost: int) -> void:
 func _on_country_selected(index: int) -> void:
     selected_country = country_picker.get_item_text(index)
     _log("Вы выбрали страну: " + selected_country)
+    _update_country_highlight()
     _refresh_ui()
     _save_game()
 
@@ -449,8 +451,81 @@ func _select_country_at(screen_position: Vector2) -> void:
         country_picker.add_item(display_name)
         country_picker.select(country_picker.item_count - 1)
     _log("Выбрана страна на глобусе: " + display_name)
+    _update_country_highlight()
     _refresh_ui()
     _save_game()
+
+func _admin_country_name(display_name: String) -> String:
+    var names := {
+        "Российская Федерация": "Russia",
+        "США": "United States of America",
+        "Китай": "China",
+        "Индия": "India",
+        "Бразилия": "Brazil",
+        "Германия": "Germany",
+        "Япония": "Japan",
+        "Франция": "France"
+    }
+    return str(names.get(display_name, display_name))
+
+func _update_country_highlight() -> void:
+    if is_instance_valid(country_highlight):
+        country_highlight.queue_free()
+        country_highlight = null
+    var file := FileAccess.open("res://data/world_countries.geojson", FileAccess.READ)
+    if file == null:
+        return
+    var parsed: Variant = JSON.parse_string(file.get_as_text())
+    if not parsed is Dictionary:
+        return
+    var wanted := _admin_country_name(selected_country)
+    var surface := SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var triangle_count := 0
+    for feature in parsed.get("features", []):
+        var properties: Dictionary = feature.get("properties", {})
+        if str(properties.get("ADMIN", "")) != wanted:
+            continue
+        var geometry: Dictionary = feature.get("geometry", {})
+        var geometry_type := str(geometry.get("type", ""))
+        var coordinates: Variant = geometry.get("coordinates", [])
+        var polygons: Array = []
+        if geometry_type == "Polygon":
+            polygons.append(coordinates)
+        elif geometry_type == "MultiPolygon":
+            polygons = coordinates
+        for polygon in polygons:
+            if not polygon is Array or polygon.is_empty():
+                continue
+            var ring: Array = polygon[0]
+            var points := PackedVector2Array()
+            for coordinate in ring:
+                points.append(Vector2(float(coordinate[0]), float(coordinate[1])))
+            var indices := Geometry2D.triangulate_polygon(points)
+            if indices.is_empty():
+                continue
+            for index in range(0, indices.size(), 3):
+                var p1: Vector2 = points[indices[index]]
+                var p2: Vector2 = points[indices[index + 1]]
+                var p3: Vector2 = points[indices[index + 2]]
+                surface.add_vertex(_geo_to_sphere(p1.x, p1.y) * 1.004)
+                surface.add_vertex(_geo_to_sphere(p2.x, p2.y) * 1.004)
+                surface.add_vertex(_geo_to_sphere(p3.x, p3.y) * 1.004)
+                triangle_count += 1
+        break
+    if triangle_count == 0:
+        return
+    country_highlight = MeshInstance3D.new()
+    country_highlight.name = "SelectedCountryHighlight"
+    country_highlight.mesh = surface.commit()
+    var highlight_material := StandardMaterial3D.new()
+    highlight_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    highlight_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    highlight_material.albedo_color = Color(0.95, 0.68, 0.16, 0.48)
+    highlight_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    country_highlight.material_override = highlight_material
+    globe.add_child(country_highlight)
+    _log("Подсвечена страна: " + selected_country)
 
 func _find_country_at(screen_position: Vector2) -> String:
     var inverse := globe.global_transform.affine_inverse()
