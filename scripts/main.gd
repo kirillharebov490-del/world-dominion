@@ -38,8 +38,14 @@ var interface_root: Control
 var main_menu_panel: PanelContainer
 var menu_country_picker: OptionButton
 var continue_button: Button
+var diplomacy_panel: PanelContainer
+var diplomacy_target_picker: OptionButton
+var diplomacy_status_label: Label
+var diplomacy_relations: Dictionary = {}
+var diplomacy_agreements: Dictionary = {}
 
 func _ready() -> void:
+    randomize()
     _make_world()
     _make_interface()
     _load_country_borders()
@@ -231,10 +237,55 @@ func _make_interface() -> void:
     load_button.pressed.connect(_load_game)
     box.add_child(load_button)
 
+    var diplomacy_button := Button.new()
+    diplomacy_button.text = "ДИПЛОМАТИЯ И СОГЛАШЕНИЯ"
+    diplomacy_button.pressed.connect(_toggle_diplomacy_panel)
+    box.add_child(diplomacy_button)
+
     var menu_button := Button.new()
     menu_button.text = "ГЛАВНОЕ МЕНЮ"
     menu_button.pressed.connect(_show_main_menu)
     box.add_child(menu_button)
+
+    diplomacy_panel = PanelContainer.new()
+    diplomacy_panel.position = Vector2(330, 175)
+    diplomacy_panel.size = Vector2(560, 390)
+    diplomacy_panel.visible = false
+    root.add_child(diplomacy_panel)
+    var diplomacy_box := VBoxContainer.new()
+    diplomacy_box.add_theme_constant_override("separation", 10)
+    diplomacy_panel.add_child(diplomacy_box)
+    var diplomacy_title := Label.new()
+    diplomacy_title.text = "МЕЖДУНАРОДНЫЕ ОТНОШЕНИЯ"
+    diplomacy_title.add_theme_font_size_override("font_size", 22)
+    diplomacy_box.add_child(diplomacy_title)
+    var diplomacy_description := Label.new()
+    diplomacy_description.text = "Развивайте связи, заключайте торговые и научные соглашения."
+    diplomacy_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    diplomacy_box.add_child(diplomacy_description)
+    diplomacy_target_picker = OptionButton.new()
+    for country in ["Российская Федерация", "США", "Китай", "Индия", "Бразилия", "Германия", "Япония", "Франция"]:
+        diplomacy_target_picker.add_item(country)
+    diplomacy_target_picker.item_selected.connect(_refresh_diplomacy_ui)
+    diplomacy_box.add_child(diplomacy_target_picker)
+    diplomacy_status_label = Label.new()
+    diplomacy_box.add_child(diplomacy_status_label)
+    var dialogue_button := Button.new()
+    dialogue_button.text = "УСТАНОВИТЬ ДИАЛОГ — 60"
+    dialogue_button.pressed.connect(_diplomatic_dialogue)
+    diplomacy_box.add_child(dialogue_button)
+    var trade_button := Button.new()
+    trade_button.text = "ТОРГОВОЕ СОГЛАШЕНИЕ — 180"
+    trade_button.pressed.connect(_sign_trade_agreement)
+    diplomacy_box.add_child(trade_button)
+    var science_button := Button.new()
+    science_button.text = "НАУЧНЫЙ ОБМЕН — 150"
+    science_button.pressed.connect(_sign_science_agreement)
+    diplomacy_box.add_child(science_button)
+    var close_diplomacy := Button.new()
+    close_diplomacy.text = "ЗАКРЫТЬ"
+    close_diplomacy.pressed.connect(_toggle_diplomacy_panel)
+    diplomacy_box.add_child(close_diplomacy)
 
     profile_panel = PanelContainer.new()
     profile_panel.position = Vector2(350, 185)
@@ -307,7 +358,101 @@ func _add_tech_button(parent: VBoxContainer, caption: String, technology: String
 
 func _toggle_country_profile() -> void:
     profile_panel.visible = not profile_panel.visible
+    if profile_panel.visible:
+        diplomacy_panel.visible = false
     _refresh_ui()
+
+
+func _toggle_diplomacy_panel() -> void:
+    diplomacy_panel.visible = not diplomacy_panel.visible
+    if diplomacy_panel.visible:
+        profile_panel.visible = false
+        _refresh_diplomacy_ui()
+    _refresh_ui()
+
+
+func _selected_diplomacy_target() -> String:
+    if not is_instance_valid(diplomacy_target_picker):
+        return ""
+    return diplomacy_target_picker.get_item_text(diplomacy_target_picker.selected)
+
+
+func _refresh_diplomacy_ui(_index: int = -1) -> void:
+    if not is_instance_valid(diplomacy_status_label):
+        return
+    var target := _selected_diplomacy_target()
+    if target == selected_country:
+        diplomacy_status_label.text = "Выберите другую страну."
+        return
+    var relation := int(diplomacy_relations.get(target, 50))
+    var trade_key := target + "|trade"
+    var science_key := target + "|science"
+    var status := "Отношения: " + str(relation) + "/100"
+    status += "\nТорговля: " + ("активна" if bool(diplomacy_agreements.get(trade_key, false)) else "нет соглашения")
+    status += "\nНаучный обмен: " + ("активен" if bool(diplomacy_agreements.get(science_key, false)) else "нет соглашения")
+    diplomacy_status_label.text = status
+
+
+func _diplomatic_dialogue() -> void:
+    var target := _selected_diplomacy_target()
+    if target.is_empty() or target == selected_country:
+        _log("Выберите другую страну для дипломатического диалога.")
+        return
+    if treasury < 60:
+        _log("Недостаточно средств для дипломатической миссии.")
+        return
+    treasury -= 60
+    diplomacy_relations[target] = mini(100, int(diplomacy_relations.get(target, 50)) + 10)
+    _log("Дипломатический диалог с государством «" + target + "» улучшил отношения.")
+    _refresh_diplomacy_ui()
+    _refresh_ui()
+    _save_game()
+
+
+func _sign_trade_agreement() -> void:
+    var target := _selected_diplomacy_target()
+    var key := target + "|trade"
+    if target.is_empty() or target == selected_country:
+        _log("Выберите другую страну для торгового соглашения.")
+        return
+    if int(diplomacy_relations.get(target, 50)) < 60:
+        _log("Для торгового соглашения отношения должны быть не ниже 60.")
+        return
+    if bool(diplomacy_agreements.get(key, false)):
+        _log("Торговое соглашение уже действует.")
+        return
+    if treasury < 180:
+        _log("Недостаточно средств для заключения соглашения.")
+        return
+    treasury -= 180
+    diplomacy_agreements[key] = true
+    _log("Заключено торговое соглашение с «" + target + "». Доход увеличен на 40 каждый месяц.")
+    _refresh_diplomacy_ui()
+    _refresh_ui()
+    _save_game()
+
+
+func _sign_science_agreement() -> void:
+    var target := _selected_diplomacy_target()
+    var key := target + "|science"
+    if target.is_empty() or target == selected_country:
+        _log("Выберите другую страну для научного соглашения.")
+        return
+    if int(diplomacy_relations.get(target, 50)) < 55:
+        _log("Для научного обмена отношения должны быть не ниже 55.")
+        return
+    if bool(diplomacy_agreements.get(key, false)):
+        _log("Научное соглашение уже действует.")
+        return
+    if treasury < 150:
+        _log("Недостаточно средств для научного соглашения.")
+        return
+    treasury -= 150
+    diplomacy_agreements[key] = true
+    _log("Начат научный обмен с «" + target + "». Наука увеличена на 3 каждый месяц.")
+    _refresh_diplomacy_ui()
+    _refresh_ui()
+    _save_game()
 
 func _research_technology(technology: String, cost: int) -> void:
     if bool(technologies.get(technology, false)):
@@ -511,11 +656,19 @@ func _next_month() -> void:
     var labs: int = int(buildings["Научный центр"])
 
     var industrial_bonus: int = 25 if bool(technologies["Индустриализация"]) else 0
-    var income: int = 100 + cities * 65 + factories * 95 + power_plants * 15 + _country_income_bonus() + industrial_bonus
+    var trade_income := 0
+    var science_bonus := 0
+    for agreement_key in diplomacy_agreements.keys():
+        if bool(diplomacy_agreements[agreement_key]):
+            if str(agreement_key).ends_with("|trade"):
+                trade_income += 40
+            elif str(agreement_key).ends_with("|science"):
+                science_bonus += 3
+    var income: int = 100 + cities * 65 + factories * 95 + power_plants * 15 + _country_income_bonus() + industrial_bonus + trade_income
     var upkeep: int = cities * 10 + factories * 24 + power_plants * 14 + labs * 18
     monthly_balance = income - upkeep
     treasury += monthly_balance
-    var research: int = 5 + labs * 12 + (5 if bool(technologies["Образование"]) else 0)
+    var research: int = 5 + labs * 12 + (5 if bool(technologies["Образование"]) else 0) + science_bonus
     science += research
     var population_growth: int = 2500 + cities * 1800 + (1200 if bool(technologies["Городское планирование"]) else 0)
     population += population_growth
@@ -543,8 +696,32 @@ func _next_month() -> void:
     if resource_shortage:
         _log("Внимание: исчерпан один из стратегических ресурсов. Стабильность снизилась.")
     _log("Наука +" + str(research) + " | Население +" + str(population_growth))
+    _process_monthly_event()
     _refresh_ui()
     _save_game()
+
+func _process_monthly_event() -> void:
+    if randi_range(1, 100) > 35:
+        return
+    var event_id := randi_range(0, 4)
+    match event_id:
+        0:
+            resources["Продовольствие"] = int(resources["Продовольствие"]) + 80
+            _log("СОБЫТИЕ: удачный урожай. Запасы продовольствия увеличились на 80.")
+        1:
+            treasury += 100
+            _log("СОБЫТИЕ: программа поддержки малого бизнеса принесла казне 100.")
+        2:
+            science += 15
+            _log("СОБЫТИЕ: научный форум принёс 15 научных очков.")
+        3:
+            stability = mini(100, stability + 4)
+            _log("СОБЫТИЕ: общественная инициатива повысила стабильность на 4.")
+        4:
+            treasury = maxi(0, treasury - 70)
+            resources["Материалы"] = int(resources["Материалы"]) + 35
+            _log("СОБЫТИЕ: обновление инфраструктуры. Расходы 70, материалы +35.")
+
 
 func _country_income_bonus() -> int:
     match selected_country:
@@ -609,7 +786,9 @@ func _capture_current_country_state() -> void:
         "monthly_balance": monthly_balance,
         "buildings": buildings.duplicate(true),
         "technologies": technologies.duplicate(true),
-        "resources": resources.duplicate(true)
+        "resources": resources.duplicate(true),
+        "diplomacy_relations": diplomacy_relations.duplicate(true),
+        "diplomacy_agreements": diplomacy_agreements.duplicate(true)
     }
 
 func _new_country_state(country_name: String) -> Dictionary:
@@ -657,7 +836,9 @@ func _new_country_state(country_name: String) -> Dictionary:
         "monthly_balance": 0,
         "buildings": {"Город": 0, "Завод": 0, "Электростанция": 0, "Научный центр": 0},
         "technologies": {"Индустриализация": false, "Образование": false, "Городское планирование": false},
-        "resources": {"Продовольствие": 500, "Энергия": 500, "Материалы": 500}
+        "resources": {"Продовольствие": 500, "Энергия": 500, "Материалы": 500},
+        "diplomacy_relations": {},
+        "diplomacy_agreements": {}
     }
 
 func _activate_country_state(country_name: String) -> void:
@@ -679,6 +860,8 @@ func _activate_country_state(country_name: String) -> void:
     for key in resources.keys():
         resources[key] = int(state_resources.get(key, 500))
     state["resources"] = resources.duplicate(true)
+    diplomacy_relations = state.get("diplomacy_relations", {}).duplicate(true)
+    diplomacy_agreements = state.get("diplomacy_agreements", {}).duplicate(true)
 
 func _save_game() -> void:
     _capture_current_country_state()
@@ -736,7 +919,9 @@ func _load_game() -> void:
             "monthly_balance": monthly_balance,
             "buildings": buildings.duplicate(true),
             "technologies": technologies.duplicate(true),
-            "resources": resources.duplicate(true)
+            "resources": resources.duplicate(true),
+            "diplomacy_relations": {},
+            "diplomacy_agreements": {}
         }
     else:
         _activate_country_state(selected_country)
