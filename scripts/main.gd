@@ -10,6 +10,7 @@ var selected_country: String = "Российская Федерация"
 var monthly_balance: int = 0
 var technologies: Dictionary = {"Индустриализация": false, "Образование": false, "Городское планирование": false}
 var buildings: Dictionary = {"Город": 0, "Завод": 0, "Электростанция": 0, "Научный центр": 0}
+var country_states: Dictionary = {}
 
 var treasury_label: Label
 var status_label: Label
@@ -274,7 +275,9 @@ func _research_technology(technology: String, cost: int) -> void:
     _save_game()
 
 func _on_country_selected(index: int) -> void:
+    _capture_current_country_state()
     selected_country = country_picker.get_item_text(index)
+    _activate_country_state(selected_country)
     _log("Вы выбрали страну: " + selected_country)
     _update_country_highlight()
     _refresh_ui()
@@ -503,7 +506,82 @@ func _month_name(value: int) -> String:
     var names := ["", "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
     return names[value]
 
+func _capture_current_country_state() -> void:
+    country_states[selected_country] = {
+        "treasury": treasury,
+        "science": science,
+        "stability": stability,
+        "population": population,
+        "monthly_balance": monthly_balance,
+        "buildings": buildings.duplicate(true),
+        "technologies": technologies.duplicate(true)
+    }
+
+func _new_country_state(country_name: String) -> Dictionary:
+    var starting_treasury := 1200
+    var starting_population := 1000000
+    var starting_stability := 82
+    match country_name:
+        "США", "United States of America":
+            starting_treasury = 1550
+            starting_population = 335000000
+            starting_stability = 78
+        "Китай":
+            starting_treasury = 1450
+            starting_population = 1410000000
+            starting_stability = 86
+        "Индия":
+            starting_treasury = 1050
+            starting_population = 1430000000
+            starting_stability = 74
+        "Бразилия":
+            starting_treasury = 1050
+            starting_population = 216000000
+            starting_stability = 76
+        "Германия":
+            starting_treasury = 1350
+            starting_population = 84000000
+            starting_stability = 88
+        "Япония":
+            starting_treasury = 1300
+            starting_population = 124000000
+            starting_stability = 87
+        "Франция":
+            starting_treasury = 1250
+            starting_population = 68000000
+            starting_stability = 85
+        "Российская Федерация", "Russia":
+            starting_treasury = 1200
+            starting_population = 146000000
+            starting_stability = 82
+    return {
+        "treasury": starting_treasury,
+        "science": 0,
+        "stability": starting_stability,
+        "population": starting_population,
+        "monthly_balance": 0,
+        "buildings": {"Город": 0, "Завод": 0, "Электростанция": 0, "Научный центр": 0},
+        "technologies": {"Индустриализация": false, "Образование": false, "Городское планирование": false}
+    }
+
+func _activate_country_state(country_name: String) -> void:
+    if not country_states.has(country_name):
+        country_states[country_name] = _new_country_state(country_name)
+    var state: Dictionary = country_states[country_name]
+    treasury = int(state.get("treasury", 1200))
+    science = int(state.get("science", 0))
+    stability = int(state.get("stability", 82))
+    population = int(state.get("population", 1000000))
+    monthly_balance = int(state.get("monthly_balance", 0))
+    var state_buildings: Dictionary = state.get("buildings", {})
+    for key in buildings.keys():
+        buildings[key] = int(state_buildings.get(key, 0))
+    var state_technologies: Dictionary = state.get("technologies", {})
+    for key in technologies.keys():
+        technologies[key] = bool(state_technologies.get(key, false))
+
 func _save_game() -> void:
+    _capture_current_country_state()
     var save := ConfigFile.new()
     save.set_value("world", "treasury", treasury)
     save.set_value("world", "science", science)
@@ -516,6 +594,7 @@ func _save_game() -> void:
     save.set_value("world", "buildings", buildings)
     save.set_value("world", "technologies", technologies)
     save.set_value("world", "city_sites", city_sites)
+    save.set_value("world", "country_states", country_states)
     var result := save.save("user://world_dominion_save.cfg")
     if result == OK:
         _log("Игра сохранена.")
@@ -543,6 +622,21 @@ func _load_game() -> void:
     var saved_buildings: Dictionary = save.get_value("world", "buildings", buildings)
     for key in buildings.keys():
         buildings[key] = int(saved_buildings.get(key, 0))
+    var saved_country_states: Dictionary = save.get_value("world", "country_states", {})
+    country_states = saved_country_states.duplicate(true)
+    if country_states.is_empty():
+        # Migrate saves created before countries had separate economies.
+        country_states[selected_country] = {
+            "treasury": treasury,
+            "science": science,
+            "stability": stability,
+            "population": population,
+            "monthly_balance": monthly_balance,
+            "buildings": buildings.duplicate(true),
+            "technologies": technologies.duplicate(true)
+        }
+    else:
+        _activate_country_state(selected_country)
     var saved_city_sites: Array = save.get_value("world", "city_sites", [])
     city_sites.clear()
     for site in saved_city_sites:
@@ -551,10 +645,15 @@ func _load_game() -> void:
     _rebuild_city_markers()
 
     if is_instance_valid(country_picker):
+        var country_found := false
         for index in range(country_picker.item_count):
             if country_picker.get_item_text(index) == selected_country:
                 country_picker.select(index)
+                country_found = true
                 break
+        if not country_found:
+            country_picker.add_item(selected_country)
+            country_picker.select(country_picker.item_count - 1)
     _refresh_ui()
     _log("Сохранение загружено.")
 
@@ -637,7 +736,9 @@ func _select_country_at(screen_position: Vector2) -> void:
         "France": "Франция"
     }
     var display_name := str(translations.get(country, country))
+    _capture_current_country_state()
     selected_country = display_name
+    _activate_country_state(selected_country)
     var found := false
     for index in range(country_picker.item_count):
         if country_picker.get_item_text(index) == display_name:
