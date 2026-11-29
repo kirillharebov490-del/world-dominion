@@ -4,6 +4,10 @@ var treasury: int = 1200
 var science: int = 0
 var stability: int = 82
 var population: int = 1000000
+var employment_rate: int = 72
+var education_level: int = 50
+var living_standard: int = 50
+var migration_balance: int = 0
 var month: int = 1
 var year: int = 2026
 var selected_country: String = "Российская Федерация"
@@ -1290,8 +1294,19 @@ func _next_month() -> void:
     var national_profile := _country_specialization()
     var research: int = 5 + labs * 12 + (5 if bool(technologies["Образование"]) else 0) + science_bonus + policy_science + priority_science_bonus + city_science_bonus + int(national_profile.get("science", 0))
     science += research
-    var population_growth: int = 2500 + cities * 1800 + (1200 if bool(technologies["Городское планирование"]) else 0) + city_population_growth + int(national_profile.get("growth", 0))
-    population += population_growth
+    var job_capacity := factories * 18000 + oil_gas_sites * 7000 + mines * 9000 + farms * 5000 + cities * 12000 + labs * 5000
+    var workforce := maxi(1, roundi(float(population) * 0.48))
+    employment_rate = clampi(62 + int(float(job_capacity) / float(workforce) * 22.0) + (5 if monthly_balance > 0 else -5) - (4 if tax_rate >= 20 else 0), 35, 96)
+    if bool(technologies["Образование"]) or bool(government_policies.get("Образование", false)):
+        education_level = mini(100, education_level + 1)
+    education_level = mini(100, education_level + (1 if labs >= 2 else 0))
+    var food_wellbeing := 8 if int(resources["Продовольствие"]) > 250 else (-12 if int(resources["Продовольствие"]) < 50 else 0)
+    var energy_wellbeing := 5 if int(resources["Энергия"]) > 200 else (-8 if int(resources["Энергия"]) < 40 else 0)
+    living_standard = clampi(35 + int(float(stability) * 0.25) + int(float(employment_rate) * 0.25) + int(float(education_level) * 0.12) + food_wellbeing + energy_wellbeing + (5 if monthly_balance > 100 else 0), 10, 95)
+    migration_balance = clampi((living_standard - 50) * 18 + (employment_rate - 70) * 12, -1800, 1800)
+    var natural_growth: int = 2500 + cities * 1800 + (1200 if bool(technologies["Городское планирование"]) else 0) + city_population_growth + int(national_profile.get("growth", 0))
+    var population_growth: int = maxi(-1000, natural_growth + migration_balance)
+    population = maxi(100000, population + population_growth)
 
     var fuel_extraction: int = mini(int(natural_reserves.get("Топливо", 0)), oil_gas_sites * 45)
     var ore_extraction: int = mini(int(natural_reserves.get("Руды", 0)), mines * 35)
@@ -1333,7 +1348,8 @@ func _next_month() -> void:
     _log("Добыча: топливо " + str(fuel_extraction) + ", руда " + str(ore_extraction) + ", аграрный выпуск " + str(farmland_output) + ".")
     if resource_shortage:
         _log("Внимание: исчерпан один из стратегических ресурсов. Стабильность снизилась.")
-    _log("Наука +" + str(research) + " | Население +" + str(population_growth) + " | Рост городов: +" + str(city_population_growth))
+    _log("Наука +" + str(research) + " | Население " + _signed(population_growth) + " | Миграция " + _signed(migration_balance) + ".")
+    _log("Демография: занятость " + str(employment_rate) + "% | образование " + str(education_level) + "/100 | уровень жизни " + str(living_standard) + "/100.")
     if policy_upkeep > 0:
         _log("Государственные программы: содержание -" + str(policy_upkeep) + ".")
     _simulate_world_economy()
@@ -1370,8 +1386,20 @@ func _simulate_world_economy() -> void:
         var upkeep := cities * 10 + factories * 22 + power_plants * 13 + labs * 16 + oil_gas_sites * 26 + mines * 20 + farms * 7
         state["treasury"] = maxi(0, int(state.get("treasury", 1200)) + income - upkeep)
         var people := int(state.get("population", 1000000))
-        var growth := maxi(500, roundi(float(people) * 0.00012) + cities * 900)
-        state["population"] = people + growth
+        var job_capacity := factories * 18000 + oil_gas_sites * 7000 + mines * 9000 + farms * 5000 + cities * 12000 + labs * 5000
+        var workforce := maxi(1, roundi(float(people) * 0.48))
+        var employment := clampi(62 + int(float(job_capacity) / float(workforce) * 22.0) + (4 if income >= upkeep else -5), 35, 96)
+        var education := int(state.get("education_level", 50))
+        if bool(state.get("government_policies", {}).get("Образование", false)) or bool(state.get("technologies", {}).get("Образование", false)):
+            education = mini(100, education + 1)
+        var wellbeing := clampi(35 + int(float(state_stability) * 0.25) + int(float(employment) * 0.25) + int(float(education) * 0.12) + (8 if food > 250 else (-12 if food < 50 else 0)), 10, 95)
+        var migration := clampi((wellbeing - 50) * 18 + (employment - 70) * 12, -1800, 1800)
+        var growth := maxi(-1000, roundi(float(people) * 0.00012) + cities * 900 + migration)
+        state["population"] = maxi(100000, people + growth)
+        state["employment_rate"] = employment
+        state["education_level"] = education
+        state["living_standard"] = wellbeing
+        state["migration_balance"] = migration
         state["science"] = int(state.get("science", 0)) + 3 + labs * 9 + (4 if bool(state.get("technologies", {}).get("Образование", false)) else 0)
         var deposits: Dictionary = state.get("natural_reserves", _country_natural_reserves(country_name)).duplicate(true)
         var fuel_output := mini(int(deposits.get("Топливо", 0)), oil_gas_sites * 40)
@@ -1487,7 +1515,7 @@ func _refresh_ui() -> void:
         var industry_index: int = factories * 100 + power_plants * 80 + labs * 60
         var economy_index: int = treasury + factories * 95 + cities * 65 + power_plants * 15
         var national_profile := _country_specialization()
-        profile_info_label.text = "Государство: " + selected_country + "\n" + "Национальная специализация: " + str(national_profile.get("name", "Смешанная экономика")) + "\n" + str(national_profile.get("description", "")) + "\n" + "Население: " + _format_number(population) + "\n" + "Казна: " + _format_number(treasury) + " | Наука: " + str(science) + "\n\n" + "СТРАТЕГИЧЕСКИЕ РЕСУРСЫ\n" + "Продовольствие: " + str(resources["Продовольствие"]) + "\n" + "Энергия: " + str(resources["Энергия"]) + "\n" + "Материалы: " + str(resources["Материалы"]) + "\n\n" + "ИНФРАСТРУКТУРА\n" + "Города: " + str(cities) + " | Заводы: " + str(factories) + "\n" + "Электростанции: " + str(power_plants) + " | Научные центры: " + str(labs) + "\n" + "Добыча: НГК " + str(buildings.get("Нефтегазовый комплекс", 0)) + " | Шахты " + str(buildings.get("Шахта", 0)) + " | Фермы " + str(buildings.get("Ферма", 0)) + "\n" + "Запасы: топливо " + str(natural_reserves.get("Топливо", 0)) + " | руда " + str(natural_reserves.get("Руды", 0)) + " | земли " + str(natural_reserves.get("Плодородные земли", 0)) + "\n" + "Индекс промышленности: " + str(industry_index) + "\n" + "Игровой индекс экономики: " + str(economy_index) + "\n" + "Стабильность: " + str(stability) + "%"
+        profile_info_label.text = "Государство: " + selected_country + "\n" + "Национальная специализация: " + str(national_profile.get("name", "Смешанная экономика")) + "\n" + str(national_profile.get("description", "")) + "\n" + "Население: " + _format_number(population) + "\n" + "Занятость: " + str(employment_rate) + "% | Образование: " + str(education_level) + "/100\n" + "Уровень жизни: " + str(living_standard) + "/100 | Миграция/мес.: " + _signed(migration_balance) + "\n" + "Казна: " + _format_number(treasury) + " | Наука: " + str(science) + "\n\n" + "СТРАТЕГИЧЕСКИЕ РЕСУРСЫ\n" + "Продовольствие: " + str(resources["Продовольствие"]) + "\n" + "Энергия: " + str(resources["Энергия"]) + "\n" + "Материалы: " + str(resources["Материалы"]) + "\n\n" + "ИНФРАСТРУКТУРА\n" + "Города: " + str(cities) + " | Заводы: " + str(factories) + "\n" + "Электростанции: " + str(power_plants) + " | Научные центры: " + str(labs) + "\n" + "Добыча: НГК " + str(buildings.get("Нефтегазовый комплекс", 0)) + " | Шахты " + str(buildings.get("Шахта", 0)) + " | Фермы " + str(buildings.get("Ферма", 0)) + "\n" + "Запасы: топливо " + str(natural_reserves.get("Топливо", 0)) + " | руда " + str(natural_reserves.get("Руды", 0)) + " | земли " + str(natural_reserves.get("Плодородные земли", 0)) + "\n" + "Индекс промышленности: " + str(industry_index) + "\n" + "Игровой индекс экономики: " + str(economy_index) + "\n" + "Стабильность: " + str(stability) + "%"
 
 func _signed(value: int) -> String:
     return ("+" if value >= 0 else "") + str(value)
@@ -1518,6 +1546,10 @@ func _capture_current_country_state() -> void:
         "science": science,
         "stability": stability,
         "population": population,
+        "employment_rate": employment_rate,
+        "education_level": education_level,
+        "living_standard": living_standard,
+        "migration_balance": migration_balance,
         "monthly_balance": monthly_balance,
         "buildings": buildings.duplicate(true),
         "technologies": technologies.duplicate(true),
@@ -1573,6 +1605,10 @@ func _new_country_state(country_name: String) -> Dictionary:
         "science": 0,
         "stability": starting_stability,
         "population": starting_population,
+        "employment_rate": 72,
+        "education_level": 50,
+        "living_standard": 50,
+        "migration_balance": 0,
         "monthly_balance": 0,
         "buildings": {"Город": 0, "Завод": 0, "Электростанция": 0, "Научный центр": 0, "Нефтегазовый комплекс": 0, "Шахта": 0, "Ферма": 0},
         "natural_reserves": _country_natural_reserves(country_name),
@@ -1616,6 +1652,10 @@ func _activate_country_state(country_name: String) -> void:
     science = int(state.get("science", 0))
     stability = int(state.get("stability", 82))
     population = int(state.get("population", 1000000))
+    employment_rate = int(state.get("employment_rate", 72))
+    education_level = int(state.get("education_level", 50))
+    living_standard = int(state.get("living_standard", 50))
+    migration_balance = int(state.get("migration_balance", 0))
     monthly_balance = int(state.get("monthly_balance", 0))
     var state_buildings: Dictionary = state.get("buildings", {})
     for key in buildings.keys():
@@ -1698,6 +1738,10 @@ func _load_game() -> void:
             "science": science,
             "stability": stability,
             "population": population,
+            "employment_rate": employment_rate,
+            "education_level": education_level,
+            "living_standard": living_standard,
+            "migration_balance": migration_balance,
             "monthly_balance": monthly_balance,
             "buildings": buildings.duplicate(true),
             "technologies": technologies.duplicate(true),
