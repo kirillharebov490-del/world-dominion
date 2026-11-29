@@ -23,13 +23,13 @@ jobs:
           apt-get install -y openjdk-17-jdk unzip wget
           mkdir -p "$ANDROID_HOME"
           yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses
-          sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "build-tools;35.0.1" "platforms;android-35" "cmdline-tools;latest" "cmake;3.10.2.4988404" "ndk;28.1.13356709"
+          sdkmanager --sdk_root="$ANDROID_HOME" "platform-tools" "build-tools;34.0.0" "platforms;android-34" "cmdline-tools;latest" "cmake;3.10.2.4988404" "ndk;23.2.8568313"
           echo "Installed Android SDK packages:"
           sdkmanager --sdk_root="$ANDROID_HOME" --list_installed
           echo "SDK root contents:"
           ls -la "$ANDROID_HOME"
           test -x "$ANDROID_HOME/platform-tools/adb"
-          test -x "$ANDROID_HOME/build-tools/35.0.1/apksigner"
+          test -x "$ANDROID_HOME/build-tools/34.0.0/apksigner"
 
       - name: Install Godot export templates
         run: |
