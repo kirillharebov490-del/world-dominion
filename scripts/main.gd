@@ -41,6 +41,7 @@ var continue_button: Button
 var diplomacy_panel: PanelContainer
 var diplomacy_target_picker: OptionButton
 var diplomacy_status_label: Label
+var resource_trade_picker: OptionButton
 var diplomacy_relations: Dictionary = {}
 var diplomacy_agreements: Dictionary = {}
 var government_policies: Dictionary = {}
@@ -285,7 +286,7 @@ func _make_interface() -> void:
 
     diplomacy_panel = PanelContainer.new()
     diplomacy_panel.position = Vector2(330, 175)
-    diplomacy_panel.size = Vector2(560, 390)
+    diplomacy_panel.size = Vector2(560, 500)
     diplomacy_panel.visible = false
     root.add_child(diplomacy_panel)
     var diplomacy_box := VBoxContainer.new()
@@ -318,6 +319,26 @@ func _make_interface() -> void:
     science_button.text = "НАУЧНЫЙ ОБМЕН — 150"
     science_button.pressed.connect(_sign_science_agreement)
     diplomacy_box.add_child(science_button)
+    var resource_trade_title := Label.new()
+    resource_trade_title.text = "ТОРГОВЛЯ РЕСУРСАМИ"
+    resource_trade_title.add_theme_font_size_override("font_size", 17)
+    diplomacy_box.add_child(resource_trade_title)
+    var resource_trade_description := Label.new()
+    resource_trade_description.text = "При активном торговом соглашении можно покупать и продавать партии по 50 единиц."
+    resource_trade_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    diplomacy_box.add_child(resource_trade_description)
+    resource_trade_picker = OptionButton.new()
+    for resource_name in ["Продовольствие", "Энергия", "Материалы"]:
+        resource_trade_picker.add_item(resource_name)
+    diplomacy_box.add_child(resource_trade_picker)
+    var buy_resource_button := Button.new()
+    buy_resource_button.text = "КУПИТЬ 50 — 50 казны"
+    buy_resource_button.pressed.connect(_trade_resource.bind(true))
+    diplomacy_box.add_child(buy_resource_button)
+    var sell_resource_button := Button.new()
+    sell_resource_button.text = "ПРОДАТЬ 50 — получить 35 казны"
+    sell_resource_button.pressed.connect(_trade_resource.bind(false))
+    diplomacy_box.add_child(sell_resource_button)
     var close_diplomacy := Button.new()
     close_diplomacy.text = "ЗАКРЫТЬ"
     close_diplomacy.pressed.connect(_toggle_diplomacy_panel)
@@ -718,6 +739,10 @@ func _refresh_diplomacy_ui(_index: int = -1) -> void:
     var status := "Отношения: " + str(relation) + "/100"
     status += "\nТорговля: " + ("активна" if bool(diplomacy_agreements.get(trade_key, false)) else "нет соглашения")
     status += "\nНаучный обмен: " + ("активен" if bool(diplomacy_agreements.get(science_key, false)) else "нет соглашения")
+    var partner_state: Dictionary = country_states.get(target, _new_country_state(target))
+    var partner_resources: Dictionary = partner_state.get("resources", {"Продовольствие": 500, "Энергия": 500, "Материалы": 500})
+    status += "\nВаши запасы: П " + str(resources["Продовольствие"]) + " | Э " + str(resources["Энергия"]) + " | М " + str(resources["Материалы"])
+    status += "\nЗапасы партнёра: П " + str(partner_resources.get("Продовольствие", 500)) + " | Э " + str(partner_resources.get("Энергия", 500)) + " | М " + str(partner_resources.get("Материалы", 500))
     diplomacy_status_label.text = status
 
 
@@ -755,6 +780,52 @@ func _sign_trade_agreement() -> void:
     treasury -= 180
     diplomacy_agreements[key] = true
     _log("Заключено торговое соглашение с «" + target + "». Доход увеличен на 40 каждый месяц.")
+    _refresh_diplomacy_ui()
+    _refresh_ui()
+    _save_game()
+
+
+func _trade_resource(buy: bool) -> void:
+    var target := _selected_diplomacy_target()
+    if target.is_empty() or target == selected_country:
+        _log("Выберите страну — торгового партнёра.")
+        return
+    var trade_key := target + "|trade"
+    if not bool(diplomacy_agreements.get(trade_key, false)):
+        _log("Для торговли ресурсами сначала заключите торговое соглашение.")
+        return
+    var resource_name := resource_trade_picker.get_item_text(resource_trade_picker.selected)
+    var partner_state: Dictionary = country_states.get(target, _new_country_state(target)).duplicate(true)
+    var partner_resources: Dictionary = partner_state.get("resources", {"Продовольствие": 500, "Энергия": 500, "Материалы": 500}).duplicate(true)
+    var local_stock := int(resources.get(resource_name, 0))
+    var partner_stock := int(partner_resources.get(resource_name, 0))
+    if buy:
+        if treasury < 50:
+            _log("Для покупки 50 единиц нужно 50 казны.")
+            return
+        if partner_stock < 50:
+            _log("У торгового партнёра недостаточно выбранного ресурса.")
+            return
+        if local_stock > 1950:
+            _log("На складе недостаточно места для партии из 50 единиц.")
+            return
+        treasury -= 50
+        resources[resource_name] = local_stock + 50
+        partner_resources[resource_name] = partner_stock - 50
+        _log("Куплено 50 единиц ресурса «" + resource_name + "» у страны «" + target + "».")
+    else:
+        if local_stock < 50:
+            _log("Недостаточно собственного ресурса для продажи партии.")
+            return
+        if partner_stock > 1950:
+            _log("У партнёра недостаточно места для этой партии.")
+            return
+        resources[resource_name] = local_stock - 50
+        partner_resources[resource_name] = partner_stock + 50
+        treasury += 35
+        _log("Продано 50 единиц ресурса «" + resource_name + "» стране «" + target + "».")
+    partner_state["resources"] = partner_resources
+    country_states[target] = partner_state
     _refresh_diplomacy_ui()
     _refresh_ui()
     _save_game()
