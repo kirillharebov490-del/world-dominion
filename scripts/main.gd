@@ -1,0 +1,187 @@
+extends Node3D
+
+var treasury := 1200
+var science := 0
+var stability := 82
+var month := 1
+var year := 2026
+var selected_country := "Российская Федерация"
+var buildings := {"Город": 0, "Завод": 0, "Электростанция": 0, "Научный центр": 0}
+
+var treasury_label: Label
+var status_label: Label
+var log_label: RichTextLabel
+var globe: MeshInstance3D
+var country_picker: OptionButton
+var dragging := false
+
+func _ready() -> void:
+    _make_world()
+    _make_interface()
+    _refresh_ui()
+    _log("WORLD DOMINION запущена. Выберите страну и начните развитие.")
+
+func _make_world() -> void:
+    var sphere := SphereMesh.new()
+    sphere.radius = 2.4
+    sphere.height = 4.8
+    sphere.radial_segments = 96
+    sphere.rings = 48
+    globe = MeshInstance3D.new()
+    globe.name = "Earth"
+    globe.mesh = sphere
+    var material := StandardMaterial3D.new()
+    material.albedo_color = Color(0.055, 0.24, 0.34)
+    material.metallic = 0.18
+    material.roughness = 0.72
+    material.emission_enabled = true
+    material.emission = Color(0.015, 0.07, 0.10)
+    globe.material_override = material
+    add_child(globe)
+
+    var camera := Camera3D.new()
+    camera.position = Vector3(0, 0.7, 7.8)
+    camera.look_at(Vector3.ZERO)
+    camera.current = true
+    add_child(camera)
+
+    var light := DirectionalLight3D.new()
+    light.rotation_degrees = Vector3(-28, -35, 0)
+    light.light_energy = 1.35
+    add_child(light)
+
+    var env := WorldEnvironment.new()
+    var environment := Environment.new()
+    environment.background_mode = Environment.BG_SKY
+    environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    environment.ambient_light_color = Color(0.16, 0.23, 0.34)
+    environment.ambient_light_energy = 0.65
+    env.environment = environment
+    add_child(env)
+
+func _make_interface() -> void:
+    var layer := CanvasLayer.new()
+    add_child(layer)
+    var root := Control.new()
+    root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+    layer.add_child(root)
+
+    var header := PanelContainer.new()
+    header.position = Vector2(18, 16)
+    header.size = Vector2(460, 112)
+    root.add_child(header)
+    var header_box := VBoxContainer.new()
+    header.add_child(header_box)
+    var title := Label.new()
+    title.text = "WORLD DOMINION"
+    title.add_theme_font_size_override("font_size", 27)
+    header_box.add_child(title)
+    treasury_label = Label.new()
+    header_box.add_child(treasury_label)
+    status_label = Label.new()
+    header_box.add_child(status_label)
+
+    var controls := PanelContainer.new()
+    controls.anchor_left = 1.0
+    controls.anchor_right = 1.0
+    controls.offset_left = -300
+    controls.offset_right = -18
+    controls.offset_top = 16
+    controls.offset_bottom = 430
+    root.add_child(controls)
+    var box := VBoxContainer.new()
+    controls.add_child(box)
+    var country_title := Label.new()
+    country_title.text = "УПРАВЛЕНИЕ СТРАНОЙ"
+    country_title.add_theme_font_size_override("font_size", 18)
+    box.add_child(country_title)
+
+    country_picker = OptionButton.new()
+    for country in ["Российская Федерация", "США", "Китай", "Индия", "Бразилия", "Германия", "Япония", "Франция"]:
+        country_picker.add_item(country)
+    country_picker.item_selected.connect(_on_country_selected)
+    box.add_child(country_picker)
+
+    _add_build_button(box, "Город — 300", "Город", 300)
+    _add_build_button(box, "Завод — 250", "Завод", 250)
+    _add_build_button(box, "Электростанция — 220", "Электростанция", 220)
+    _add_build_button(box, "Научный центр — 350", "Научный центр", 350)
+
+    var next_button := Button.new()
+    next_button.text = "ЗАВЕРШИТЬ МЕСЯЦ  →"
+    next_button.custom_minimum_size = Vector2(0, 48)
+    next_button.pressed.connect(_next_month)
+    box.add_child(next_button)
+
+    var log_panel := PanelContainer.new()
+    log_panel.position = Vector2(18, 570)
+    log_panel.size = Vector2(560, 128)
+    root.add_child(log_panel)
+    log_label = RichTextLabel.new()
+    log_label.fit_content = true
+    log_label.scroll_following = true
+    log_panel.add_child(log_label)
+
+    var hint := Label.new()
+    hint.text = "Вращение глобуса: проведите пальцем по экрану"
+    hint.position = Vector2(18, 140)
+    root.add_child(hint)
+
+func _add_build_button(parent: VBoxContainer, caption: String, kind: String, cost: int) -> void:
+    var button := Button.new()
+    button.text = "Построить: " + caption
+    button.custom_minimum_size = Vector2(0, 42)
+    button.pressed.connect(_build.bind(kind, cost))
+    parent.add_child(button)
+
+func _on_country_selected(index: int) -> void:
+    selected_country = country_picker.get_item_text(index)
+    _log("Вы выбрали страну: " + selected_country)
+    _refresh_ui()
+
+func _build(kind: String, cost: int) -> void:
+    if treasury < cost:
+        _log("Недостаточно средств для строительства: " + kind)
+        return
+    treasury -= cost
+    buildings[kind] += 1
+    _log("Построено: " + kind)
+    _refresh_ui()
+
+func _next_month() -> void:
+    month += 1
+    if month > 12:
+        month = 1
+        year += 1
+    var income := 100 + buildings["Город"] * 35 + buildings["Завод"] * 55 + buildings["Электростанция"] * 25
+    var research := 5 + buildings["Научный центр"] * 12
+    treasury += income
+    science += research
+    stability = clampi(stability + 1, 0, 100)
+    _log("Доход: +" + str(income) + " | Наука: +" + str(research))
+    _refresh_ui()
+
+func _refresh_ui() -> void:
+    if is_instance_valid(treasury_label):
+        treasury_label.text = "Казна: " + str(treasury) + "   Наука: " + str(science)
+        status_label.text = selected_country + "  |  " + _month_name(month) + " " + str(year) + "  |  Стабильность: " + str(stability) + "%"
+
+func _month_name(value: int) -> String:
+    var names := ["", "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
+    return names[value]
+
+func _log(message: String) -> void:
+    if is_instance_valid(log_label):
+        log_label.append_text("• " + message + "\n")
+
+func _input(event: InputEvent) -> void:
+    if event is InputEventScreenTouch:
+        dragging = event.pressed
+    elif event is InputEventScreenDrag and dragging:
+        globe.rotate_y(-event.relative.x * 0.005)
+        globe.rotate_x(-event.relative.y * 0.005)
+    elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+        dragging = event.pressed
+    elif event is InputEventMouseMotion and dragging:
+        globe.rotate_y(-event.relative.x * 0.005)
+        globe.rotate_x(-event.relative.y * 0.005)
