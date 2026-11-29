@@ -11,11 +11,15 @@ var monthly_balance: int = 0
 var technologies: Dictionary = {"Индустриализация": false, "Образование": false, "Городское планирование": false}
 var buildings: Dictionary = {"Город": 0, "Завод": 0, "Электростанция": 0, "Научный центр": 0}
 var country_states: Dictionary = {}
+var resources: Dictionary = {"Продовольствие": 500, "Энергия": 500, "Материалы": 500}
 
 var treasury_label: Label
 var status_label: Label
 var population_label: Label
 var economy_label: Label
+var resource_label: Label
+var profile_panel: PanelContainer
+var profile_info_label: Label
 var log_label: RichTextLabel
 var globe: MeshInstance3D
 var borders: MeshInstance3D
@@ -162,6 +166,8 @@ func _make_interface() -> void:
     header_box.add_child(population_label)
     economy_label = Label.new()
     header_box.add_child(economy_label)
+    resource_label = Label.new()
+    header_box.add_child(resource_label)
 
     var controls := PanelContainer.new()
     controls.anchor_left = 1.0
@@ -183,6 +189,11 @@ func _make_interface() -> void:
         country_picker.add_item(country)
     country_picker.item_selected.connect(_on_country_selected)
     box.add_child(country_picker)
+
+    var profile_button := Button.new()
+    profile_button.text = "ПРОФИЛЬ ГОСУДАРСТВА"
+    profile_button.pressed.connect(_toggle_country_profile)
+    box.add_child(profile_button)
 
     _add_build_button(box, "Город — 300", "Город", 300)
     _add_build_button(box, "Завод — 250", "Завод", 250)
@@ -212,6 +223,26 @@ func _make_interface() -> void:
     load_button.text = "ЗАГРУЗИТЬ СОХРАНЕНИЕ"
     load_button.pressed.connect(_load_game)
     box.add_child(load_button)
+
+    profile_panel = PanelContainer.new()
+    profile_panel.position = Vector2(350, 185)
+    profile_panel.size = Vector2(500, 350)
+    profile_panel.visible = false
+    root.add_child(profile_panel)
+    var profile_box := VBoxContainer.new()
+    profile_panel.add_child(profile_box)
+    var profile_title := Label.new()
+    profile_title.text = "ПРОФИЛЬ ГОСУДАРСТВА"
+    profile_title.add_theme_font_size_override("font_size", 22)
+    profile_box.add_child(profile_title)
+    profile_info_label = Label.new()
+    profile_info_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    profile_info_label.size_flags_vertical = Control.SIZE_EXPAND_FILL
+    profile_box.add_child(profile_info_label)
+    var close_profile := Button.new()
+    close_profile.text = "ЗАКРЫТЬ"
+    close_profile.pressed.connect(_toggle_country_profile)
+    profile_box.add_child(close_profile)
 
     var log_panel := PanelContainer.new()
     log_panel.position = Vector2(18, 570)
@@ -261,6 +292,10 @@ func _add_tech_button(parent: VBoxContainer, caption: String, technology: String
     button.custom_minimum_size = Vector2(0, 38)
     button.pressed.connect(_research_technology.bind(technology, cost))
     parent.add_child(button)
+
+func _toggle_country_profile() -> void:
+    profile_panel.visible = not profile_panel.visible
+    _refresh_ui()
 
 func _research_technology(technology: String, cost: int) -> void:
     if bool(technologies.get(technology, false)):
@@ -455,12 +490,28 @@ func _next_month() -> void:
     var population_growth: int = 2500 + cities * 1800 + (1200 if bool(technologies["Городское планирование"]) else 0)
     population += population_growth
 
+    var food_production: int = 20 + cities * 15
+    var food_consumption: int = 10 + int(ceil(float(population) / 20000000.0))
+    var energy_production: int = 25 + power_plants * 100
+    var energy_consumption: int = 8 + cities * 5 + factories * 18 + labs * 10
+    var materials_production: int = 20 + factories * 35
+    var materials_consumption: int = cities * 8 + power_plants * 12 + labs * 10
+    resources["Продовольствие"] = maxi(0, int(resources["Продовольствие"]) + food_production - food_consumption)
+    resources["Энергия"] = maxi(0, int(resources["Энергия"]) + energy_production - energy_consumption)
+    resources["Материалы"] = maxi(0, int(resources["Материалы"]) + materials_production - materials_consumption)
+    var resource_shortage := int(resources["Продовольствие"]) == 0 or int(resources["Энергия"]) == 0 or int(resources["Материалы"]) == 0
+
     if monthly_balance < 0:
         stability = maxi(0, stability - 2)
     elif monthly_balance > 100:
         stability = mini(100, stability + 1)
+    if resource_shortage:
+        stability = maxi(0, stability - 3)
 
     _log("Итоги месяца: доход +" + str(income) + ", содержание -" + str(upkeep) + ", баланс " + str(monthly_balance) + ".")
+    _log("Ресурсы: продовольствие " + _signed(food_production - food_consumption) + ", энергия " + _signed(energy_production - energy_consumption) + ", материалы " + _signed(materials_production - materials_consumption) + ".")
+    if resource_shortage:
+        _log("Внимание: исчерпан один из стратегических ресурсов. Стабильность снизилась.")
     _log("Наука +" + str(research) + " | Население +" + str(population_growth))
     _refresh_ui()
     _save_game()
@@ -485,7 +536,19 @@ func _refresh_ui() -> void:
         treasury_label.text = "Казна: " + str(treasury) + "   Наука: " + str(science)
         status_label.text = selected_country + " | " + _month_name(month) + " " + str(year) + " | Стабильность: " + str(stability) + "%"
         population_label.text = "Население: " + _format_number(population)
-        economy_label.text = "Баланс за месяц: " + ("+" if monthly_balance >= 0 else "") + str(monthly_balance) + " | Технологии: " + str(_technology_count()) + "/3"
+        economy_label.text = "Баланс за месяц: " + _signed(monthly_balance) + " | Технологии: " + str(_technology_count()) + "/3"
+        resource_label.text = "Ресурсы: П " + str(resources["Продовольствие"]) + " | Э " + str(resources["Энергия"]) + " | М " + str(resources["Материалы"])
+    if is_instance_valid(profile_info_label):
+        var cities: int = int(buildings["Город"])
+        var factories: int = int(buildings["Завод"])
+        var power_plants: int = int(buildings["Электростанция"])
+        var labs: int = int(buildings["Научный центр"])
+        var industry_index: int = factories * 100 + power_plants * 80 + labs * 60
+        var economy_index: int = treasury + factories * 95 + cities * 65 + power_plants * 15
+        profile_info_label.text = "Государство: " + selected_country + "\\n" + "Население: " + _format_number(population) + "\\n" + "Казна: " + _format_number(treasury) + " | Наука: " + str(science) + "\\n\\n" + "СТРАТЕГИЧЕСКИЕ РЕСУРСЫ\\n" + "Продовольствие: " + str(resources["Продовольствие"]) + "\\n" + "Энергия: " + str(resources["Энергия"]) + "\\n" + "Материалы: " + str(resources["Материалы"]) + "\\n\\n" + "ИНФРАСТРУКТУРА\\n" + "Города: " + str(cities) + " | Заводы: " + str(factories) + "\\n" + "Электростанции: " + str(power_plants) + " | Научные центры: " + str(labs) + "\\n" + "Индекс промышленности: " + str(industry_index) + "\\n" + "Игровой индекс экономики: " + str(economy_index) + "\\n" + "Стабильность: " + str(stability) + "%"
+
+func _signed(value: int) -> String:
+    return ("+" if value >= 0 else "") + str(value)
 
 func _technology_count() -> int:
     var count: int = 0
@@ -515,7 +578,8 @@ func _capture_current_country_state() -> void:
         "population": population,
         "monthly_balance": monthly_balance,
         "buildings": buildings.duplicate(true),
-        "technologies": technologies.duplicate(true)
+        "technologies": technologies.duplicate(true),
+        "resources": resources.duplicate(true)
     }
 
 func _new_country_state(country_name: String) -> Dictionary:
@@ -562,7 +626,8 @@ func _new_country_state(country_name: String) -> Dictionary:
         "population": starting_population,
         "monthly_balance": 0,
         "buildings": {"Город": 0, "Завод": 0, "Электростанция": 0, "Научный центр": 0},
-        "technologies": {"Индустриализация": false, "Образование": false, "Городское планирование": false}
+        "technologies": {"Индустриализация": false, "Образование": false, "Городское планирование": false},
+        "resources": {"Продовольствие": 500, "Энергия": 500, "Материалы": 500}
     }
 
 func _activate_country_state(country_name: String) -> void:
@@ -580,6 +645,10 @@ func _activate_country_state(country_name: String) -> void:
     var state_technologies: Dictionary = state.get("technologies", {})
     for key in technologies.keys():
         technologies[key] = bool(state_technologies.get(key, false))
+    var state_resources: Dictionary = state.get("resources", {"Продовольствие": 500, "Энергия": 500, "Материалы": 500})
+    for key in resources.keys():
+        resources[key] = int(state_resources.get(key, 500))
+    state["resources"] = resources.duplicate(true)
 
 func _save_game() -> void:
     _capture_current_country_state()
@@ -634,7 +703,8 @@ func _load_game() -> void:
             "population": population,
             "monthly_balance": monthly_balance,
             "buildings": buildings.duplicate(true),
-            "technologies": technologies.duplicate(true)
+            "technologies": technologies.duplicate(true),
+            "resources": resources.duplicate(true)
         }
     else:
         _activate_country_state(selected_country)
