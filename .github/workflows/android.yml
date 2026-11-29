@@ -19,7 +19,7 @@ jobs:
           apt-get update
           apt-get install -y openjdk-17-jdk unzip wget
           yes | sdkmanager --licenses
-          sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          sdkmanager "platforms;android-33" "platforms;android-35" "build-tools;33.0.2" "build-tools;35.0.0" "platform-tools"
 
       - name: Install Godot export templates
         run: |
@@ -32,7 +32,7 @@ jobs:
         run: |
           mkdir -p "$HOME/.android" "$HOME/.config/godot"
           keytool -genkeypair -v -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey -keypass android -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 10000
-          cat > "$HOME/.config/godot/editor_settings-4.tres" <<EOF
+          cat > "$HOME/.config/godot/editor_settings-4.4.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
