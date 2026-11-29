@@ -983,13 +983,13 @@ func _city_upgrade_cost(level: int) -> Dictionary:
 func _city_specialization_bonus_text(specialization: String, level: int) -> String:
     match specialization:
         "Промышленный":
-            return "Бонус: +" + str(20 * level) + " к доходу"
+            return "+" + str(20 * level) + " к доходу"
         "Научный":
-            return "Бонус: +" + str(2 * level) + " к науке"
+            return "+" + str(2 * level) + " к науке"
         "Сельскохозяйственный":
-            return "Бонус: +" + str(20 * level) + " к продовольствию"
+            return "+" + str(20 * level) + " к продовольствию"
         _:
-            return "Бонус: +" + str(level) + " к стабильности"
+            return "+" + str(level) + " к стабильности"
 
 func _refresh_city_panel() -> void:
     if not is_instance_valid(city_picker):
@@ -1012,7 +1012,7 @@ func _refresh_city_panel() -> void:
     var development_text := ""
     if level < 5:
         var upgrade_cost := _city_upgrade_cost(level)
-        development_text = "\nСледующий уровень: +" + _city_specialization_bonus_text(specialization, level + 1).replace("Бонус: ", "") + "\nЦена улучшения: " + str(upgrade_cost["treasury"]) + " казны и " + str(upgrade_cost["materials"]) + " материалов"
+        development_text = "\nСледующий уровень: " + _city_specialization_bonus_text(specialization, level + 1) + "\nЦена улучшения: " + str(upgrade_cost["treasury"]) + " казны и " + str(upgrade_cost["materials"]) + " материалов"
     else:
         development_text = "\nГород достиг максимального уровня."
     city_info_label.text = "Город: " + str(city.get("name", "Город")) + "\nНаселение: " + _format_number(int(city.get("population", 20000))) + "\nУровень развития: " + str(level) + "/5\nСпециализация: " + specialization + "\n\nБонус в месяц: " + bonus_text + development_text
