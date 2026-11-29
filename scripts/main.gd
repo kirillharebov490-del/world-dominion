@@ -8,6 +8,7 @@ var month: int = 1
 var year: int = 2026
 var selected_country: String = "Российская Федерация"
 var monthly_balance: int = 0
+var technologies: Dictionary = {"Индустриализация": false, "Образование": false, "Городское планирование": false}
 var buildings: Dictionary = {"Город": 0, "Завод": 0, "Электростанция": 0, "Научный центр": 0}
 
 var treasury_label: Label
@@ -116,6 +117,14 @@ func _make_interface() -> void:
     _add_build_button(box, "Электростанция — 220", "Электростанция", 220)
     _add_build_button(box, "Научный центр — 350", "Научный центр", 350)
 
+    var tech_title := Label.new()
+    tech_title.text = "ИССЛЕДОВАНИЯ"
+    tech_title.add_theme_font_size_override("font_size", 17)
+    box.add_child(tech_title)
+    _add_tech_button(box, "Индустриализация — 40 науки", "Индустриализация", 40)
+    _add_tech_button(box, "Образование — 55 науки", "Образование", 55)
+    _add_tech_button(box, "Городское планирование — 65 науки", "Городское планирование", 65)
+
     var next_button := Button.new()
     next_button.text = "ЗАВЕРШИТЬ МЕСЯЦ  →"
     next_button.custom_minimum_size = Vector2(0, 48)
@@ -153,6 +162,26 @@ func _add_build_button(parent: VBoxContainer, caption: String, kind: String, cos
     button.pressed.connect(_build.bind(kind, cost))
     parent.add_child(button)
 
+func _add_tech_button(parent: VBoxContainer, caption: String, technology: String, cost: int) -> void:
+    var button := Button.new()
+    button.text = "Изучить: " + caption
+    button.custom_minimum_size = Vector2(0, 38)
+    button.pressed.connect(_research_technology.bind(technology, cost))
+    parent.add_child(button)
+
+func _research_technology(technology: String, cost: int) -> void:
+    if bool(technologies.get(technology, false)):
+        _log("Технология уже изучена: " + technology)
+        return
+    if science < cost:
+        _log("Недостаточно научных очков для исследования: " + technology)
+        return
+    science -= cost
+    technologies[technology] = true
+    _log("Исследование завершено: " + technology)
+    _refresh_ui()
+    _save_game()
+
 func _on_country_selected(index: int) -> void:
     selected_country = country_picker.get_item_text(index)
     _log("Вы выбрали страну: " + selected_country)
@@ -180,13 +209,15 @@ func _next_month() -> void:
     var power_plants: int = int(buildings["Электростанция"])
     var labs: int = int(buildings["Научный центр"])
 
-    var income: int = 100 + cities * 65 + factories * 95 + power_plants * 15 + _country_income_bonus()
+    var industrial_bonus: int = 25 if bool(technologies["Индустриализация"]) else 0
+    var income: int = 100 + cities * 65 + factories * 95 + power_plants * 15 + _country_income_bonus() + industrial_bonus
     var upkeep: int = cities * 10 + factories * 24 + power_plants * 14 + labs * 18
     monthly_balance = income - upkeep
     treasury += monthly_balance
-    var research: int = 5 + labs * 12
+    var research: int = 5 + labs * 12 + (5 if bool(technologies["Образование"]) else 0)
     science += research
-    population += 2500 + cities * 1800
+    var population_growth: int = 2500 + cities * 1800 + (1200 if bool(technologies["Городское планирование"]) else 0)
+    population += population_growth
 
     if monthly_balance < 0:
         stability = maxi(0, stability - 2)
@@ -194,7 +225,7 @@ func _next_month() -> void:
         stability = mini(100, stability + 1)
 
     _log("Итоги месяца: доход +" + str(income) + ", содержание -" + str(upkeep) + ", баланс " + str(monthly_balance) + ".")
-    _log("Наука +" + str(research) + " | Население +" + str(2500 + cities * 1800))
+    _log("Наука +" + str(research) + " | Население +" + str(population_growth))
     _refresh_ui()
     _save_game()
 
@@ -218,7 +249,14 @@ func _refresh_ui() -> void:
         treasury_label.text = "Казна: " + str(treasury) + "   Наука: " + str(science)
         status_label.text = selected_country + " | " + _month_name(month) + " " + str(year) + " | Стабильность: " + str(stability) + "%"
         population_label.text = "Население: " + _format_number(population)
-        economy_label.text = "Баланс за месяц: " + ("+" if monthly_balance >= 0 else "") + str(monthly_balance)
+        economy_label.text = "Баланс за месяц: " + ("+" if monthly_balance >= 0 else "") + str(monthly_balance) + " | Технологии: " + str(_technology_count()) + "/3"
+
+func _technology_count() -> int:
+    var count: int = 0
+    for value in technologies.values():
+        if bool(value):
+            count += 1
+    return count
 
 func _format_number(value: int) -> String:
     var source := str(value)
@@ -244,6 +282,7 @@ func _save_game() -> void:
     save.set_value("world", "selected_country", selected_country)
     save.set_value("world", "monthly_balance", monthly_balance)
     save.set_value("world", "buildings", buildings)
+    save.set_value("world", "technologies", technologies)
     var result := save.save("user://world_dominion_save.cfg")
     if result == OK:
         _log("Игра сохранена.")
@@ -265,6 +304,9 @@ func _load_game() -> void:
     year = int(save.get_value("world", "year", year))
     selected_country = str(save.get_value("world", "selected_country", selected_country))
     monthly_balance = int(save.get_value("world", "monthly_balance", monthly_balance))
+    var saved_technologies: Dictionary = save.get_value("world", "technologies", technologies)
+    for key in technologies.keys():
+        technologies[key] = bool(saved_technologies.get(key, false))
     var saved_buildings: Dictionary = save.get_value("world", "buildings", buildings)
     for key in buildings.keys():
         buildings[key] = int(saved_buildings.get(key, 0))
