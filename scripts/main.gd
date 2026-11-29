@@ -23,8 +23,8 @@ var dragging: bool = false
 
 func _ready() -> void:
     _make_world()
-    _load_country_borders()
     _make_interface()
+    _load_country_borders()
     _load_game()
     _refresh_ui()
     _log("WORLD DOMINION запущена. Ваш прогресс сохраняется автоматически.")
