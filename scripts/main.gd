@@ -752,15 +752,33 @@ func _refresh_diplomacy_ui(_index: int = -1) -> void:
     if is_instance_valid(resource_trade_quote_label) and is_instance_valid(resource_trade_picker):
         var selected_resource := resource_trade_picker.get_item_text(resource_trade_picker.selected)
         var stock := int(partner_resources.get(selected_resource, 500))
-        var prices := _resource_market_prices(stock)
-        resource_trade_quote_label.text = "Рыночная цена за 50 ед. «" + selected_resource + "»: покупка — " + str(prices["buy"]) + " казны, продажа — " + str(prices["sell"]) + " казны. Чем меньше запас партнёра, тем выше цена."
+        var global_stock := _global_resource_stock(selected_resource)
+        var prices := _resource_market_prices(stock, global_stock)
+        resource_trade_quote_label.text = "Цена за 50 ед. «" + selected_resource + "»: покупка — " + str(prices["buy"]) + ", продажа — " + str(prices["sell"]) + " казны. Мировой индекс: " + str(prices["index"]) + "/100. Учитываются запасы партнёра и общий рынок."
 
 
-func _resource_market_prices(partner_stock: int) -> Dictionary:
-    var unit_price := clampf(1.0 + (500.0 - float(partner_stock)) / 500.0, 0.5, 2.0)
+func _global_resource_stock(resource_name: String) -> int:
+    var total := 0
+    var count := 0
+    for country_name in country_states.keys():
+        var state: Dictionary = country_states[country_name]
+        var stock: Dictionary = state.get("resources", {})
+        var amount := int(resources.get(resource_name, 500)) if str(country_name) == selected_country else int(stock.get(resource_name, 500))
+        total += amount
+        count += 1
+    if count == 0:
+        return int(resources.get(resource_name, 500))
+    return roundi(float(total) / float(count))
+
+
+func _resource_market_prices(partner_stock: int, global_stock: int = 500) -> Dictionary:
+    var partner_pressure := (500.0 - float(partner_stock)) * 0.65
+    var world_pressure := (500.0 - float(global_stock)) * 0.35
+    var unit_price := clampf(1.0 + (partner_pressure + world_pressure) / 500.0, 0.5, 2.5)
     return {
         "buy": roundi(unit_price * 50.0),
-        "sell": roundi(unit_price * 0.7 * 50.0)
+        "sell": roundi(unit_price * 0.7 * 50.0),
+        "index": roundi(unit_price * 100.0)
     }
 
 
@@ -817,7 +835,7 @@ func _trade_resource(buy: bool) -> void:
     var partner_resources: Dictionary = partner_state.get("resources", {"Продовольствие": 500, "Энергия": 500, "Материалы": 500}).duplicate(true)
     var local_stock := int(resources.get(resource_name, 0))
     var partner_stock := int(partner_resources.get(resource_name, 0))
-    var prices := _resource_market_prices(partner_stock)
+    var prices := _resource_market_prices(partner_stock, _global_resource_stock(resource_name))
     var buy_cost := int(prices["buy"])
     var sell_revenue := int(prices["sell"])
     if buy:
@@ -1290,11 +1308,60 @@ func _next_month() -> void:
     _log("Наука +" + str(research) + " | Население +" + str(population_growth) + " | Рост городов: +" + str(city_population_growth))
     if policy_upkeep > 0:
         _log("Государственные программы: содержание -" + str(policy_upkeep) + ".")
+    _simulate_world_economy()
     _process_monthly_event()
     _check_campaign_objective()
     _refresh_policy_ui()
     _refresh_ui()
     _save_game()
+
+func _simulate_world_economy() -> void:
+    var world_countries := ["Российская Федерация", "США", "Китай", "Индия", "Бразилия", "Германия", "Япония", "Франция"]
+    for known_country in world_countries:
+        if not country_states.has(known_country):
+            country_states[known_country] = _new_country_state(known_country)
+    var country_names: Array = country_states.keys()
+    var simulated_count := 0
+    for country_variant in country_names:
+        var country_name := str(country_variant)
+        if country_name == selected_country:
+            continue
+        var state: Dictionary = country_states[country_name]
+        var state_buildings: Dictionary = state.get("buildings", {})
+        var state_resources: Dictionary = state.get("resources", {"Продовольствие": 500, "Энергия": 500, "Материалы": 500})
+        var cities := int(state_buildings.get("Город", 0))
+        var factories := int(state_buildings.get("Завод", 0))
+        var power_plants := int(state_buildings.get("Электростанция", 0))
+        var labs := int(state_buildings.get("Научный центр", 0))
+        var tax := int(state.get("tax_rate", 10))
+        var base_income := 80 + cities * 50 + factories * 70 + power_plants * 12 + (25 if bool(state.get("technologies", {}).get("Индустриализация", false)) else 0)
+        var income := roundi(float(base_income) * (1.0 + float(tax - 10) * 0.02))
+        var upkeep := cities * 10 + factories * 22 + power_plants * 13 + labs * 16
+        state["treasury"] = maxi(0, int(state.get("treasury", 1200)) + income - upkeep)
+        var people := int(state.get("population", 1000000))
+        var growth := maxi(500, roundi(float(people) * 0.00012) + cities * 900)
+        state["population"] = people + growth
+        state["science"] = int(state.get("science", 0)) + 3 + labs * 9 + (4 if bool(state.get("technologies", {}).get("Образование", false)) else 0)
+        var food := int(state_resources.get("Продовольствие", 500)) + 12 + cities * 10 - 10 - int(ceil(float(people) / 12000000.0))
+        var energy := int(state_resources.get("Энергия", 500)) + 20 + power_plants * 85 - 8 - cities * 4 - factories * 14 - labs * 8
+        var materials := int(state_resources.get("Материалы", 500)) + 15 + factories * 28 - cities * 7 - power_plants * 10 - labs * 8
+        state_resources["Продовольствие"] = clampi(food, 0, 5000)
+        state_resources["Энергия"] = clampi(energy, 0, 5000)
+        state_resources["Материалы"] = clampi(materials, 0, 5000)
+        state["resources"] = state_resources
+        var state_stability := int(state.get("stability", 75))
+        if income < upkeep:
+            state_stability -= 1
+        if food <= 0 or energy <= 0 or materials <= 0:
+            state_stability -= 2
+        elif income - upkeep > 80:
+            state_stability += 1
+        state["stability"] = clampi(state_stability, 0, 100)
+        country_states[country_name] = state
+        simulated_count += 1
+    if simulated_count > 0:
+        _log("Мировая симуляция: обновлена экономика " + str(simulated_count) + " других государств.")
+
 
 func _check_campaign_objective() -> void:
     if game_mode != "Кампания" or campaign_won:
