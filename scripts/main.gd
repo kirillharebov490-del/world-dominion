@@ -480,8 +480,8 @@ func _update_country_highlight() -> void:
         return
     var wanted := _admin_country_name(selected_country)
     var surface := SurfaceTool.new()
-    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-    var triangle_count := 0
+    surface.begin(Mesh.PRIMITIVE_LINES)
+    var segment_count := 0
     for feature in parsed.get("features", []):
         var properties: Dictionary = feature.get("properties", {})
         if str(properties.get("ADMIN", "")) != wanted:
@@ -495,37 +495,33 @@ func _update_country_highlight() -> void:
         elif geometry_type == "MultiPolygon":
             polygons = coordinates
         for polygon in polygons:
-            if not polygon is Array or polygon.is_empty():
+            if not polygon is Array:
                 continue
-            var ring: Array = polygon[0]
-            var points := PackedVector2Array()
-            for coordinate in ring:
-                points.append(Vector2(float(coordinate[0]), float(coordinate[1])))
-            var indices := Geometry2D.triangulate_polygon(points)
-            if indices.is_empty():
-                continue
-            for index in range(0, indices.size(), 3):
-                var p1: Vector2 = points[indices[index]]
-                var p2: Vector2 = points[indices[index + 1]]
-                var p3: Vector2 = points[indices[index + 2]]
-                surface.add_vertex(_geo_to_sphere(p1.x, p1.y) * 1.004)
-                surface.add_vertex(_geo_to_sphere(p2.x, p2.y) * 1.004)
-                surface.add_vertex(_geo_to_sphere(p3.x, p3.y) * 1.004)
-                triangle_count += 1
+            for ring in polygon:
+                if not ring is Array or ring.size() < 2:
+                    continue
+                var previous: Array = ring[0]
+                for point_index in range(1, ring.size()):
+                    var current: Array = ring[point_index]
+                    var lon_a := float(previous[0])
+                    var lon_b := float(current[0])
+                    if absf(lon_a - lon_b) < 180.0:
+                        surface.add_vertex(_geo_to_sphere(lon_a, float(previous[1])) * 1.006)
+                        surface.add_vertex(_geo_to_sphere(lon_b, float(current[1])) * 1.006)
+                        segment_count += 1
+                    previous = current
         break
-    if triangle_count == 0:
+    if segment_count == 0:
         return
     country_highlight = MeshInstance3D.new()
     country_highlight.name = "SelectedCountryHighlight"
     country_highlight.mesh = surface.commit()
     var highlight_material := StandardMaterial3D.new()
     highlight_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-    highlight_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-    highlight_material.albedo_color = Color(0.95, 0.68, 0.16, 0.48)
-    highlight_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    highlight_material.albedo_color = Color(1.0, 0.68, 0.12, 1.0)
     country_highlight.material_override = highlight_material
     globe.add_child(country_highlight)
-    _log("Подсвечена страна: " + selected_country)
+    _log("Контур выбранной страны выделен: " + selected_country)
 
 func _find_country_at(screen_position: Vector2) -> String:
     var inverse := globe.global_transform.affine_inverse()
@@ -546,13 +542,14 @@ func _find_country_at(screen_position: Vector2) -> String:
     var hit := (ray_origin + ray_direction * distance).normalized()
     var longitude := rad_to_deg(atan2(hit.x, hit.z))
     var latitude := rad_to_deg(asin(clampf(hit.y, -1.0, 1.0)))
-
     var file := FileAccess.open("res://data/world_countries.geojson", FileAccess.READ)
     if file == null:
         return ""
     var parsed: Variant = JSON.parse_string(file.get_as_text())
     if not parsed is Dictionary:
         return ""
+    var nearest_country := ""
+    var nearest_distance := 999.0
     for feature in parsed.get("features", []):
         var geometry: Dictionary = feature.get("geometry", {})
         var geometry_type := str(geometry.get("type", ""))
@@ -565,16 +562,54 @@ func _find_country_at(screen_position: Vector2) -> String:
         for polygon in polygons:
             if not polygon is Array or polygon.is_empty():
                 continue
-            if not _point_in_ring(longitude, latitude, polygon[0]):
-                continue
-            var inside_hole := false
-            for hole_index in range(1, polygon.size()):
-                if _point_in_ring(longitude, latitude, polygon[hole_index]):
-                    inside_hole = true
-                    break
-            if not inside_hole:
-                return str(feature.get("properties", {}).get("ADMIN", ""))
+            var outer_ring: Array = polygon[0]
+            if _point_in_ring(longitude, latitude, outer_ring):
+                var inside_hole := false
+                for hole_index in range(1, polygon.size()):
+                    if _point_in_ring(longitude, latitude, polygon[hole_index]):
+                        inside_hole = true
+                        break
+                if not inside_hole:
+                    return str(feature.get("properties", {}).get("ADMIN", ""))
+            var ring_distance := _distance_to_ring(longitude, latitude, outer_ring)
+            if ring_distance < nearest_distance:
+                nearest_distance = ring_distance
+                nearest_country = str(feature.get("properties", {}).get("ADMIN", ""))
+    if nearest_distance <= 0.28:
+        return nearest_country
     return ""
+
+func _distance_to_ring(longitude: float, latitude: float, ring: Array) -> float:
+    if ring.size() < 2:
+        return 999.0
+    var nearest := 999.0
+    for index in range(1, ring.size()):
+        var a: Array = ring[index - 1]
+        var b: Array = ring[index]
+        var ax := float(a[0])
+        var bx := float(b[0])
+        while ax - longitude > 180.0:
+            ax -= 360.0
+        while ax - longitude < -180.0:
+            ax += 360.0
+        while bx - longitude > 180.0:
+            bx -= 360.0
+        while bx - longitude < -180.0:
+            bx += 360.0
+        var ay := float(a[1])
+        var by := float(b[1])
+        var dx := bx - ax
+        var dy := by - ay
+        var length_squared := dx * dx + dy * dy
+        var t := 0.0
+        if length_squared > 0.000001:
+            t = clampf(((longitude - ax) * dx + (latitude - ay) * dy) / length_squared, 0.0, 1.0)
+        var closest_x := ax + t * dx
+        var closest_y := ay + t * dy
+        var adjusted_dx := (longitude - closest_x) * cos(deg_to_rad(latitude))
+        var adjusted_dy := latitude - closest_y
+        nearest = minf(nearest, sqrt(adjusted_dx * adjusted_dx + adjusted_dy * adjusted_dy))
+    return nearest
 
 func _point_in_ring(longitude: float, latitude: float, ring: Array) -> bool:
     if ring.size() < 3:
