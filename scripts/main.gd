@@ -1156,16 +1156,17 @@ func _next_month() -> void:
     var upkeep: int = cities * 10 + factories * 24 + power_plants * 14 + labs * 18 + policy_upkeep + priority_upkeep
     monthly_balance = income - upkeep
     treasury += monthly_balance
-    var research: int = 5 + labs * 12 + (5 if bool(technologies["Образование"]) else 0) + science_bonus + policy_science + priority_science_bonus + city_science_bonus
+    var national_profile := _country_specialization()
+    var research: int = 5 + labs * 12 + (5 if bool(technologies["Образование"]) else 0) + science_bonus + policy_science + priority_science_bonus + city_science_bonus + int(national_profile.get("science", 0))
     science += research
-    var population_growth: int = 2500 + cities * 1800 + (1200 if bool(technologies["Городское планирование"]) else 0) + city_population_growth
+    var population_growth: int = 2500 + cities * 1800 + (1200 if bool(technologies["Городское планирование"]) else 0) + city_population_growth + int(national_profile.get("growth", 0))
     population += population_growth
 
-    var food_production: int = 15 + int(ceil(float(population) / 12000000.0)) + cities * 15 + city_food_bonus
+    var food_production: int = 15 + int(ceil(float(population) / 12000000.0)) + cities * 15 + city_food_bonus + int(national_profile.get("food", 0))
     var food_consumption: int = 10 + int(ceil(float(population) / 12000000.0))
-    var energy_production: int = 25 + power_plants * 100
+    var energy_production: int = 25 + power_plants * 100 + int(national_profile.get("energy", 0))
     var energy_consumption: int = 8 + cities * 5 + factories * 18 + labs * 10
-    var materials_production: int = 20 + factories * 35
+    var materials_production: int = 20 + factories * 35 + int(national_profile.get("materials", 0))
     var materials_consumption: int = cities * 8 + power_plants * 12 + labs * 10
     resources["Продовольствие"] = maxi(0, int(resources["Продовольствие"]) + food_production - food_consumption)
     resources["Энергия"] = maxi(0, int(resources["Энергия"]) + energy_production - energy_consumption)
@@ -1245,20 +1246,29 @@ func _process_monthly_event() -> void:
             _log("СОБЫТИЕ: обновление инфраструктуры. Расходы 70, материалы +35.")
 
 
-func _country_income_bonus() -> int:
+func _country_specialization() -> Dictionary:
     match selected_country:
         "США":
-            return 45
+            return {"name": "Финансовый центр", "description": "Усиленные доходы и дополнительное развитие науки.", "income": 45, "science": 2, "food": 0, "energy": 0, "materials": 0, "growth": 0}
         "Китай":
-            return 40
-        "Германия", "Япония":
-            return 30
-        "Индия", "Бразилия":
-            return 20
+            return {"name": "Промышленная держава", "description": "Повышенное производство промышленных материалов.", "income": 40, "science": 0, "food": 0, "energy": 0, "materials": 20, "growth": 0}
+        "Германия":
+            return {"name": "Инженерный центр", "description": "Сильная инженерная база увеличивает выпуск энергии.", "income": 30, "science": 0, "food": 0, "energy": 15, "materials": 0, "growth": 0}
+        "Япония":
+            return {"name": "Научный центр", "description": "Дополнительные вложения в исследования.", "income": 30, "science": 3, "food": 0, "energy": 0, "materials": 0, "growth": 0}
+        "Индия":
+            return {"name": "Демографический потенциал", "description": "Ускоренный естественный прирост населения.", "income": 20, "science": 0, "food": 0, "energy": 0, "materials": 0, "growth": 1500}
+        "Бразилия":
+            return {"name": "Аграрный потенциал", "description": "Повышенное производство продовольствия.", "income": 20, "science": 0, "food": 25, "energy": 0, "materials": 0, "growth": 0}
         "Франция":
-            return 25
+            return {"name": "Экономика услуг", "description": "Сбалансированные доходы и научное развитие.", "income": 25, "science": 2, "food": 0, "energy": 0, "materials": 0, "growth": 0}
+        "Российская Федерация", "Russia":
+            return {"name": "Ресурсная база", "description": "Дополнительное производство промышленных материалов.", "income": 15, "science": 0, "food": 0, "energy": 0, "materials": 20, "growth": 0}
         _:
-            return 15
+            return {"name": "Смешанная экономика", "description": "Универсальная специализация без выраженных преимуществ.", "income": 15, "science": 1, "food": 5, "energy": 5, "materials": 5, "growth": 0}
+
+func _country_income_bonus() -> int:
+    return int(_country_specialization().get("income", 15))
 
 func _refresh_ui() -> void:
     if is_instance_valid(treasury_label):
@@ -1278,7 +1288,8 @@ func _refresh_ui() -> void:
         var labs: int = int(buildings["Научный центр"])
         var industry_index: int = factories * 100 + power_plants * 80 + labs * 60
         var economy_index: int = treasury + factories * 95 + cities * 65 + power_plants * 15
-        profile_info_label.text = "Государство: " + selected_country + "\n" + "Население: " + _format_number(population) + "\n" + "Казна: " + _format_number(treasury) + " | Наука: " + str(science) + "\n\n" + "СТРАТЕГИЧЕСКИЕ РЕСУРСЫ\n" + "Продовольствие: " + str(resources["Продовольствие"]) + "\n" + "Энергия: " + str(resources["Энергия"]) + "\n" + "Материалы: " + str(resources["Материалы"]) + "\n\n" + "ИНФРАСТРУКТУРА\n" + "Города: " + str(cities) + " | Заводы: " + str(factories) + "\n" + "Электростанции: " + str(power_plants) + " | Научные центры: " + str(labs) + "\n" + "Индекс промышленности: " + str(industry_index) + "\n" + "Игровой индекс экономики: " + str(economy_index) + "\n" + "Стабильность: " + str(stability) + "%"
+        var national_profile := _country_specialization()
+        profile_info_label.text = "Государство: " + selected_country + "\n" + "Национальная специализация: " + str(national_profile.get("name", "Смешанная экономика")) + "\n" + str(national_profile.get("description", "")) + "\n" + "Население: " + _format_number(population) + "\n" + "Казна: " + _format_number(treasury) + " | Наука: " + str(science) + "\n\n" + "СТРАТЕГИЧЕСКИЕ РЕСУРСЫ\n" + "Продовольствие: " + str(resources["Продовольствие"]) + "\n" + "Энергия: " + str(resources["Энергия"]) + "\n" + "Материалы: " + str(resources["Материалы"]) + "\n\n" + "ИНФРАСТРУКТУРА\n" + "Города: " + str(cities) + " | Заводы: " + str(factories) + "\n" + "Электростанции: " + str(power_plants) + " | Научные центры: " + str(labs) + "\n" + "Индекс промышленности: " + str(industry_index) + "\n" + "Игровой индекс экономики: " + str(economy_index) + "\n" + "Стабильность: " + str(stability) + "%"
 
 func _signed(value: int) -> String:
     return ("+" if value >= 0 else "") + str(value)
