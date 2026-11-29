@@ -17,11 +17,13 @@ var population_label: Label
 var economy_label: Label
 var log_label: RichTextLabel
 var globe: MeshInstance3D
+var borders: MeshInstance3D
 var country_picker: OptionButton
 var dragging: bool = false
 
 func _ready() -> void:
     _make_world()
+    _load_country_borders()
     _make_interface()
     _load_game()
     _refresh_ui()
@@ -64,6 +66,66 @@ func _make_world() -> void:
     environment.ambient_light_energy = 0.65
     env.environment = environment
     add_child(env)
+
+
+func _load_country_borders() -> void:
+    var file := FileAccess.open("res://data/world_countries.geojson", FileAccess.READ)
+    if file == null:
+        _log("Геоданные пока недоступны.")
+        return
+    var parsed: Variant = JSON.parse_string(file.get_as_text())
+    if not parsed is Dictionary or not parsed.has("features"):
+        _log("Не удалось прочитать географические данные.")
+        return
+
+    var surface := SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_LINES)
+    var segment_count: int = 0
+    for feature in parsed["features"]:
+        var geometry: Dictionary = feature.get("geometry", {})
+        var geometry_type: String = str(geometry.get("type", ""))
+        var coordinates: Variant = geometry.get("coordinates", [])
+        var polygons: Array = []
+        if geometry_type == "Polygon":
+            polygons.append(coordinates)
+        elif geometry_type == "MultiPolygon":
+            polygons = coordinates
+        for polygon in polygons:
+            if not polygon is Array:
+                continue
+            for ring in polygon:
+                if not ring is Array or ring.size() < 2:
+                    continue
+                var previous: Array = ring[0]
+                for point_index in range(1, ring.size()):
+                    var current: Array = ring[point_index]
+                    var lon_a: float = float(previous[0])
+                    var lon_b: float = float(current[0])
+                    if absf(lon_a - lon_b) < 180.0:
+                        surface.add_vertex(_geo_to_sphere(lon_a, float(previous[1])))
+                        surface.add_vertex(_geo_to_sphere(lon_b, float(current[1])))
+                        segment_count += 1
+                    previous = current
+
+    if segment_count == 0:
+        _log("Границы стран не найдены в геоданных.")
+        return
+    borders = MeshInstance3D.new()
+    borders.name = "CountryBorders"
+    borders.mesh = surface.commit()
+    var border_material := StandardMaterial3D.new()
+    border_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+    border_material.albedo_color = Color(0.35, 0.82, 0.92, 0.9)
+    border_material.no_depth_test = false
+    borders.material_override = border_material
+    globe.add_child(borders)
+    _log("Загружены границы стран: " + str(parsed["features"].size()) + " географических объектов.")
+
+func _geo_to_sphere(longitude: float, latitude: float) -> Vector3:
+    var lon: float = deg_to_rad(longitude)
+    var lat: float = deg_to_rad(latitude)
+    var radius: float = 2.412
+    return Vector3(cos(lat) * sin(lon), sin(lat), cos(lat) * cos(lon)) * radius
 
 func _make_interface() -> void:
     var layer := CanvasLayer.new()
