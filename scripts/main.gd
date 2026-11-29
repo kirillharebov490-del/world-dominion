@@ -1294,7 +1294,7 @@ func _next_month() -> void:
     var farmland_output: int = mini(int(natural_reserves.get("Плодородные земли", 0)), farms * 55)
     natural_reserves["Топливо"] = maxi(0, int(natural_reserves.get("Топливо", 0)) - fuel_extraction)
     natural_reserves["Руды"] = maxi(0, int(natural_reserves.get("Руды", 0)) - ore_extraction)
-    natural_reserves["Плодородные земли"] = maxi(0, int(natural_reserves.get("Плодородные земли", 0)) - farmland_output)
+    # Arable land is a renewable production capacity, not a consumable deposit.
     var food_production: int = 15 + int(ceil(float(population) / 12000000.0)) + cities * 15 + city_food_bonus + int(national_profile.get("food", 0)) + farmland_output
     var food_consumption: int = 10 + int(ceil(float(population) / 12000000.0))
     var energy_production: int = 25 + power_plants * 100 + fuel_extraction + int(national_profile.get("energy", 0))
@@ -1375,7 +1375,7 @@ func _simulate_world_economy() -> void:
         var farm_output := mini(int(deposits.get("Плодородные земли", 0)), farms * 45)
         deposits["Топливо"] = maxi(0, int(deposits.get("Топливо", 0)) - fuel_output)
         deposits["Руды"] = maxi(0, int(deposits.get("Руды", 0)) - ore_output)
-        deposits["Плодородные земли"] = maxi(0, int(deposits.get("Плодородные земли", 0)) - farm_output)
+        # Arable land remains available; farms do not exhaust the soil reserve.
         state["natural_reserves"] = deposits
         var food := int(state_resources.get("Продовольствие", 500)) + 12 + cities * 10 + farm_output - 10 - int(ceil(float(people) / 12000000.0))
         var energy := int(state_resources.get("Энергия", 500)) + 20 + power_plants * 85 + fuel_output - 8 - cities * 4 - factories * 14 - labs * 8
