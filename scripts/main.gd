@@ -1,25 +1,30 @@
 extends Node3D
 
-var treasury := 1200
-var science := 0
-var stability := 82
-var month := 1
-var year := 2026
-var selected_country := "Российская Федерация"
-var buildings := {"Город": 0, "Завод": 0, "Электростанция": 0, "Научный центр": 0}
+var treasury: int = 1200
+var science: int = 0
+var stability: int = 82
+var population: int = 1000000
+var month: int = 1
+var year: int = 2026
+var selected_country: String = "Российская Федерация"
+var monthly_balance: int = 0
+var buildings: Dictionary = {"Город": 0, "Завод": 0, "Электростанция": 0, "Научный центр": 0}
 
 var treasury_label: Label
 var status_label: Label
+var population_label: Label
+var economy_label: Label
 var log_label: RichTextLabel
 var globe: MeshInstance3D
 var country_picker: OptionButton
-var dragging := false
+var dragging: bool = false
 
 func _ready() -> void:
     _make_world()
     _make_interface()
+    _load_game()
     _refresh_ui()
-    _log("WORLD DOMINION запущена. Выберите страну и начните развитие.")
+    _log("WORLD DOMINION запущена. Ваш прогресс сохраняется автоматически.")
 
 func _make_world() -> void:
     var sphere := SphereMesh.new()
@@ -68,7 +73,7 @@ func _make_interface() -> void:
 
     var header := PanelContainer.new()
     header.position = Vector2(18, 16)
-    header.size = Vector2(460, 112)
+    header.size = Vector2(490, 150)
     root.add_child(header)
     var header_box := VBoxContainer.new()
     header.add_child(header_box)
@@ -80,14 +85,18 @@ func _make_interface() -> void:
     header_box.add_child(treasury_label)
     status_label = Label.new()
     header_box.add_child(status_label)
+    population_label = Label.new()
+    header_box.add_child(population_label)
+    economy_label = Label.new()
+    header_box.add_child(economy_label)
 
     var controls := PanelContainer.new()
     controls.anchor_left = 1.0
     controls.anchor_right = 1.0
-    controls.offset_left = -300
+    controls.offset_left = -310
     controls.offset_right = -18
     controls.offset_top = 16
-    controls.offset_bottom = 430
+    controls.offset_bottom = 520
     root.add_child(controls)
     var box := VBoxContainer.new()
     controls.add_child(box)
@@ -113,6 +122,16 @@ func _make_interface() -> void:
     next_button.pressed.connect(_next_month)
     box.add_child(next_button)
 
+    var save_button := Button.new()
+    save_button.text = "СОХРАНИТЬ ИГРУ"
+    save_button.pressed.connect(_save_game)
+    box.add_child(save_button)
+
+    var load_button := Button.new()
+    load_button.text = "ЗАГРУЗИТЬ СОХРАНЕНИЕ"
+    load_button.pressed.connect(_load_game)
+    box.add_child(load_button)
+
     var log_panel := PanelContainer.new()
     log_panel.position = Vector2(18, 570)
     log_panel.size = Vector2(560, 128)
@@ -124,7 +143,7 @@ func _make_interface() -> void:
 
     var hint := Label.new()
     hint.text = "Вращение глобуса: проведите пальцем по экрану"
-    hint.position = Vector2(18, 140)
+    hint.position = Vector2(18, 175)
     root.add_child(hint)
 
 func _add_build_button(parent: VBoxContainer, caption: String, kind: String, cost: int) -> void:
@@ -138,41 +157,129 @@ func _on_country_selected(index: int) -> void:
     selected_country = country_picker.get_item_text(index)
     _log("Вы выбрали страну: " + selected_country)
     _refresh_ui()
+    _save_game()
 
 func _build(kind: String, cost: int) -> void:
     if treasury < cost:
         _log("Недостаточно средств для строительства: " + kind)
         return
     treasury -= cost
-    buildings[kind] += 1
-    _log("Построено: " + kind)
+    buildings[kind] = int(buildings.get(kind, 0)) + 1
+    _log("Построено: " + kind + ". Теперь объектов: " + str(buildings[kind]))
     _refresh_ui()
+    _save_game()
 
 func _next_month() -> void:
     month += 1
     if month > 12:
         month = 1
         year += 1
-    var income: int = 100 + int(buildings["Город"]) * 35 + int(buildings["Завод"]) * 55 + int(buildings["Электростанция"]) * 25
-    var research: int = 5 + int(buildings["Научный центр"]) * 12
-    treasury += income
+
+    var cities: int = int(buildings["Город"])
+    var factories: int = int(buildings["Завод"])
+    var power_plants: int = int(buildings["Электростанция"])
+    var labs: int = int(buildings["Научный центр"])
+
+    var income: int = 100 + cities * 65 + factories * 95 + power_plants * 15 + _country_income_bonus()
+    var upkeep: int = cities * 10 + factories * 24 + power_plants * 14 + labs * 18
+    monthly_balance = income - upkeep
+    treasury += monthly_balance
+    var research: int = 5 + labs * 12
     science += research
-    stability = clampi(stability + 1, 0, 100)
-    _log("Доход: +" + str(income) + " | Наука: +" + str(research))
+    population += 2500 + cities * 1800
+
+    if monthly_balance < 0:
+        stability = maxi(0, stability - 2)
+    elif monthly_balance > 100:
+        stability = mini(100, stability + 1)
+
+    _log("Итоги месяца: доход +" + str(income) + ", содержание -" + str(upkeep) + ", баланс " + str(monthly_balance) + ".")
+    _log("Наука +" + str(research) + " | Население +" + str(2500 + cities * 1800))
     _refresh_ui()
+    _save_game()
+
+func _country_income_bonus() -> int:
+    match selected_country:
+        "США":
+            return 45
+        "Китай":
+            return 40
+        "Германия", "Япония":
+            return 30
+        "Индия", "Бразилия":
+            return 20
+        "Франция":
+            return 25
+        _:
+            return 15
 
 func _refresh_ui() -> void:
     if is_instance_valid(treasury_label):
         treasury_label.text = "Казна: " + str(treasury) + "   Наука: " + str(science)
-        status_label.text = selected_country + "  |  " + _month_name(month) + " " + str(year) + "  |  Стабильность: " + str(stability) + "%"
+        status_label.text = selected_country + " | " + _month_name(month) + " " + str(year) + " | Стабильность: " + str(stability) + "%"
+        population_label.text = "Население: " + _format_number(population)
+        economy_label.text = "Баланс за месяц: " + ("+" if monthly_balance >= 0 else "") + str(monthly_balance)
+
+func _format_number(value: int) -> String:
+    var source := str(value)
+    var result := ""
+    for i in range(source.length()):
+        if i > 0 and (source.length() - i) % 3 == 0:
+            result += " "
+        result += source[i]
+    return result
 
 func _month_name(value: int) -> String:
     var names := ["", "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"]
     return names[value]
 
+func _save_game() -> void:
+    var save := ConfigFile.new()
+    save.set_value("world", "treasury", treasury)
+    save.set_value("world", "science", science)
+    save.set_value("world", "stability", stability)
+    save.set_value("world", "population", population)
+    save.set_value("world", "month", month)
+    save.set_value("world", "year", year)
+    save.set_value("world", "selected_country", selected_country)
+    save.set_value("world", "monthly_balance", monthly_balance)
+    save.set_value("world", "buildings", buildings)
+    var result := save.save("user://world_dominion_save.cfg")
+    if result == OK:
+        _log("Игра сохранена.")
+    else:
+        _log("Не удалось сохранить игру. Код ошибки: " + str(result))
+
+func _load_game() -> void:
+    var save := ConfigFile.new()
+    var result := save.load("user://world_dominion_save.cfg")
+    if result != OK:
+        _log("Сохранение не найдено — начата новая игра.")
+        return
+
+    treasury = int(save.get_value("world", "treasury", treasury))
+    science = int(save.get_value("world", "science", science))
+    stability = int(save.get_value("world", "stability", stability))
+    population = int(save.get_value("world", "population", population))
+    month = int(save.get_value("world", "month", month))
+    year = int(save.get_value("world", "year", year))
+    selected_country = str(save.get_value("world", "selected_country", selected_country))
+    monthly_balance = int(save.get_value("world", "monthly_balance", monthly_balance))
+    var saved_buildings: Dictionary = save.get_value("world", "buildings", buildings)
+    for key in buildings.keys():
+        buildings[key] = int(saved_buildings.get(key, 0))
+
+    if is_instance_valid(country_picker):
+        for index in range(country_picker.item_count):
+            if country_picker.get_item_text(index) == selected_country:
+                country_picker.select(index)
+                break
+    _refresh_ui()
+    _log("Сохранение загружено.")
+
 func _log(message: String) -> void:
     if is_instance_valid(log_label):
-        log_label.append_text("• " + message + "\\n")
+        log_label.append_text("• " + message + "\n")
 
 func _input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
