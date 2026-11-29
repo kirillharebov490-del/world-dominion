@@ -59,6 +59,11 @@ var city_name_input: LineEdit
 var objective_label: Label
 var victory_panel: PanelContainer
 var campaign_won: bool = false
+var tutorial_completed: bool = false
+var tutorial_step: int = 0
+var tutorial_panel: PanelContainer
+var tutorial_text: Label
+var tutorial_next_button: Button
 
 func _ready() -> void:
     randomize()
@@ -501,6 +506,82 @@ func _make_interface() -> void:
     hint.text = "Проведите пальцем — вращение | Коснитесь страны — выбор"
     hint.position = Vector2(18, 205)
     root.add_child(hint)
+    _create_tutorial_panel(root)
+
+
+func _create_tutorial_panel(root: Control) -> void:
+    tutorial_panel = PanelContainer.new()
+    tutorial_panel.anchor_left = 0.5
+    tutorial_panel.anchor_right = 0.5
+    tutorial_panel.anchor_top = 0.5
+    tutorial_panel.anchor_bottom = 0.5
+    tutorial_panel.offset_left = -235
+    tutorial_panel.offset_right = 235
+    tutorial_panel.offset_top = -155
+    tutorial_panel.offset_bottom = 155
+    tutorial_panel.z_index = 40
+    tutorial_panel.visible = false
+    root.add_child(tutorial_panel)
+    var tutorial_box := VBoxContainer.new()
+    tutorial_box.add_theme_constant_override("separation", 14)
+    tutorial_panel.add_child(tutorial_box)
+    var tutorial_title := Label.new()
+    tutorial_title.text = "ПЕРВЫЕ ШАГИ В WORLD DOMINION"
+    tutorial_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    tutorial_title.add_theme_font_size_override("font_size", 21)
+    tutorial_box.add_child(tutorial_title)
+    tutorial_text = Label.new()
+    tutorial_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    tutorial_text.custom_minimum_size = Vector2(0, 155)
+    tutorial_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    tutorial_box.add_child(tutorial_text)
+    tutorial_next_button = Button.new()
+    tutorial_next_button.custom_minimum_size = Vector2(0, 48)
+    tutorial_next_button.pressed.connect(_advance_tutorial)
+    tutorial_box.add_child(tutorial_next_button)
+    var skip_button := Button.new()
+    skip_button.text = "ЗАКРЫТЬ ОБУЧЕНИЕ"
+    skip_button.pressed.connect(_finish_tutorial)
+    tutorial_box.add_child(skip_button)
+
+func _tutorial_pages() -> Array[String]:
+    return [
+        "1/6. ВЫБОР СТРАНЫ\\nКоснитесь нужной страны на глобусе или выберите её в списке справа. Вращайте Землю одним пальцем, масштаб меняйте кнопками + и − или жестом двумя пальцами.",
+        "2/6. ЭКОНОМИКА\\nВ верхней панели находятся казна, наука, население, месячный баланс и запасы ресурсов. Следите за балансом: отрицательный результат постепенно снижает стабильность.",
+        "3/6. СТРОИТЕЛЬСТВО\\nСоздавайте города, заводы, электростанции и научные центры. Для строительства нужны деньги и материалы. Кнопка управления городами позволяет менять специализацию и улучшать каждый город.",
+        "4/6. ИССЛЕДОВАНИЯ\\nНаучные очки открывают технологии. Индустриализация повышает доход, образование увеличивает науку, городское планирование ускоряет рост населения.",
+        "5/6. ГОСУДАРСТВО И ДИПЛОМАТИЯ\\nНастраивайте налоги и бюджет, запускайте государственные программы, улучшайте отношения с другими странами и заключайте торговые или научные соглашения.",
+        "6/6. ХОД И ЦЕЛЬ\\nКнопка следующего месяца продвигает время и рассчитывает экономику, ресурсы, рост населения и события. В кампании выполните цели, показанные в верхней панели. В песочнице ограничений по победе нет."
+    ]
+
+func _show_tutorial() -> void:
+    if not is_instance_valid(tutorial_panel):
+        return
+    tutorial_step = 0
+    tutorial_panel.visible = true
+    if is_instance_valid(main_menu_panel):
+        main_menu_panel.visible = false
+    _refresh_tutorial_page()
+
+func _refresh_tutorial_page() -> void:
+    var pages := _tutorial_pages()
+    tutorial_step = clampi(tutorial_step, 0, pages.size() - 1)
+    tutorial_text.text = pages[tutorial_step]
+    tutorial_next_button.text = "ЗАВЕРШИТЬ" if tutorial_step == pages.size() - 1 else "ДАЛЕЕ"
+
+func _advance_tutorial() -> void:
+    if tutorial_step >= _tutorial_pages().size() - 1:
+        _finish_tutorial()
+        return
+    tutorial_step += 1
+    _refresh_tutorial_page()
+
+func _finish_tutorial() -> void:
+    tutorial_completed = true
+    tutorial_panel.visible = false
+    _save_game()
+    if is_instance_valid(main_menu_panel) and game_mode == "":
+        main_menu_panel.visible = true
 
 func _add_build_button(parent: VBoxContainer, caption: String, kind: String, cost: int) -> void:
     var button := Button.new()
@@ -1310,6 +1391,7 @@ func _save_game() -> void:
     save.set_value("world", "selected_country", selected_country)
     save.set_value("world", "game_mode", game_mode)
     save.set_value("world", "campaign_won", campaign_won)
+    save.set_value("world", "tutorial_completed", tutorial_completed)
     save.set_value("world", "monthly_balance", monthly_balance)
     save.set_value("world", "buildings", buildings)
     save.set_value("world", "technologies", technologies)
@@ -1337,6 +1419,7 @@ func _load_game() -> void:
     selected_country = str(save.get_value("world", "selected_country", selected_country))
     game_mode = str(save.get_value("world", "game_mode", "Песочница"))
     campaign_won = bool(save.get_value("world", "campaign_won", false))
+    tutorial_completed = bool(save.get_value("world", "tutorial_completed", false))
     monthly_balance = int(save.get_value("world", "monthly_balance", monthly_balance))
     var saved_technologies: Dictionary = save.get_value("world", "technologies", technologies)
     for key in technologies.keys():
@@ -1457,6 +1540,11 @@ func _create_main_menu() -> void:
     var save_check := ConfigFile.new()
     continue_button.visible = save_check.load("user://world_dominion_save.cfg") == OK
 
+    var tutorial_menu_button := Button.new()
+    tutorial_menu_button.text = "ОБУЧЕНИЕ И ПРАВИЛА"
+    tutorial_menu_button.pressed.connect(_show_tutorial)
+    menu_box.add_child(tutorial_menu_button)
+
     var footer := Label.new()
     footer.text = "Прогресс сохраняется автоматически"
     footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1483,6 +1571,8 @@ func _start_new_game(mode: String) -> void:
     _refresh_ui()
     main_menu_panel.visible = false
     _log("Начата новая игра: " + game_mode + ". Страна: " + selected_country + ".")
+    if not tutorial_completed:
+        _show_tutorial()
     _save_game()
 
 
