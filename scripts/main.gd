@@ -46,6 +46,10 @@ var diplomacy_agreements: Dictionary = {}
 var government_policies: Dictionary = {}
 var policy_panel: PanelContainer
 var policy_status_label: Label
+var tax_rate: int = 10
+var budget_priority: String = "Сбалансированный"
+var tax_picker: OptionButton
+var priority_picker: OptionButton
 
 func _ready() -> void:
     randomize()
@@ -313,6 +317,26 @@ func _make_interface() -> void:
     policy_box.add_child(policy_description)
     policy_status_label = Label.new()
     policy_box.add_child(policy_status_label)
+    var tax_title := Label.new()
+    tax_title.text = "НАЛОГОВАЯ СТАВКА"
+    policy_box.add_child(tax_title)
+    tax_picker = OptionButton.new()
+    for rate in [5, 10, 15, 20, 25]:
+        tax_picker.add_item(str(rate) + "%")
+    tax_picker.select(1)
+    policy_box.add_child(tax_picker)
+    var priority_title := Label.new()
+    priority_title.text = "ПРИОРИТЕТ БЮДЖЕТА"
+    policy_box.add_child(priority_title)
+    priority_picker = OptionButton.new()
+    for priority in ["Сбалансированный", "Экономика", "Наука", "Общественные службы"]:
+        priority_picker.add_item(priority)
+    priority_picker.select(0)
+    policy_box.add_child(priority_picker)
+    var apply_government_button := Button.new()
+    apply_government_button.text = "ПРИМЕНИТЬ НАЛОГИ И БЮДЖЕТ"
+    apply_government_button.pressed.connect(_apply_government_settings)
+    policy_box.add_child(apply_government_button)
     var education_policy_button := Button.new()
     education_policy_button.text = "ОБРАЗОВАНИЕ — запуск 160"
     education_policy_button.pressed.connect(_activate_policy.bind("Образование"))
@@ -420,7 +444,37 @@ func _toggle_policy_panel() -> void:
     if policy_panel.visible:
         profile_panel.visible = false
         diplomacy_panel.visible = false
+        _sync_government_pickers()
     _refresh_policy_ui()
+
+
+func _sync_government_pickers() -> void:
+    if is_instance_valid(tax_picker):
+        var tax_index := 1
+        for i in range(tax_picker.item_count):
+            if tax_picker.get_item_text(i) == str(tax_rate) + "%":
+                tax_index = i
+                break
+        tax_picker.select(tax_index)
+    if is_instance_valid(priority_picker):
+        for i in range(priority_picker.item_count):
+            if priority_picker.get_item_text(i) == budget_priority:
+                priority_picker.select(i)
+                break
+
+
+func _apply_government_settings() -> void:
+    var selected_tax := int(tax_picker.get_item_text(tax_picker.selected).trim_suffix("%"))
+    var selected_priority := priority_picker.get_item_text(priority_picker.selected)
+    if selected_tax >= 20 and stability < 10:
+        _log("Стабильность слишком низкая для резкого повышения налогов.")
+        return
+    tax_rate = selected_tax
+    budget_priority = selected_priority
+    _log("Государственная политика обновлена: налог " + str(tax_rate) + "%, приоритет — «" + budget_priority + "».")
+    _refresh_policy_ui()
+    _refresh_ui()
+    _save_game()
 
 
 func _activate_policy(policy_name: String) -> void:
@@ -449,7 +503,7 @@ func _activate_policy(policy_name: String) -> void:
 func _refresh_policy_ui() -> void:
     if not is_instance_valid(policy_status_label):
         return
-    var lines := ["Активные программы:"]
+    var lines := ["Налоговая ставка: " + str(tax_rate) + "%", "Приоритет бюджета: " + budget_priority, "Активные программы:"]
     var any_active := false
     for policy_name in ["Образование", "Инфраструктура", "Общественные службы"]:
         if bool(government_policies.get(policy_name, false)):
@@ -759,6 +813,19 @@ func _next_month() -> void:
     var policy_science := 0
     var policy_materials := 0
     var policy_stability := 0
+    var priority_upkeep := 0
+    var priority_income_bonus := 0
+    var priority_science_bonus := 0
+    var priority_stability_bonus := 0
+    match budget_priority:
+        "Экономика":
+            priority_income_bonus = 12
+        "Наука":
+            priority_upkeep = 15
+            priority_science_bonus = 3
+        "Общественные службы":
+            priority_upkeep = 12
+            priority_stability_bonus = 1
     if bool(government_policies.get("Образование", false)):
         policy_upkeep += 12
         policy_science += 4
@@ -774,11 +841,12 @@ func _next_month() -> void:
                 trade_income += 40
             elif str(agreement_key).ends_with("|science"):
                 science_bonus += 3
-    var income: int = 100 + cities * 65 + factories * 95 + power_plants * 15 + _country_income_bonus() + industrial_bonus + trade_income
-    var upkeep: int = cities * 10 + factories * 24 + power_plants * 14 + labs * 18 + policy_upkeep
+    var base_income: int = 100 + cities * 65 + factories * 95 + power_plants * 15 + _country_income_bonus() + industrial_bonus + trade_income
+    var income: int = int(round(float(base_income) * (1.0 + float(tax_rate - 10) * 0.02))) + priority_income_bonus
+    var upkeep: int = cities * 10 + factories * 24 + power_plants * 14 + labs * 18 + policy_upkeep + priority_upkeep
     monthly_balance = income - upkeep
     treasury += monthly_balance
-    var research: int = 5 + labs * 12 + (5 if bool(technologies["Образование"]) else 0) + science_bonus + policy_science
+    var research: int = 5 + labs * 12 + (5 if bool(technologies["Образование"]) else 0) + science_bonus + policy_science + priority_science_bonus
     science += research
     var population_growth: int = 2500 + cities * 1800 + (1200 if bool(technologies["Городское планирование"]) else 0)
     population += population_growth
@@ -802,8 +870,15 @@ func _next_month() -> void:
         stability = maxi(0, stability - 3)
     if policy_stability > 0:
         stability = mini(100, stability + policy_stability)
+    if priority_stability_bonus > 0:
+        stability = mini(100, stability + priority_stability_bonus)
+    if tax_rate >= 20:
+        stability = maxi(0, stability - 1)
+    elif tax_rate <= 5:
+        stability = mini(100, stability + 1)
 
     _log("Итоги месяца: доход +" + str(income) + ", содержание -" + str(upkeep) + ", баланс " + str(monthly_balance) + ".")
+    _log("Налоговая ставка: " + str(tax_rate) + "% | Приоритет бюджета: " + budget_priority + ".")
     _log("Ресурсы: продовольствие " + _signed(food_production - food_consumption) + ", энергия " + _signed(energy_production - energy_consumption) + ", материалы " + _signed(materials_production - materials_consumption) + ".")
     if resource_shortage:
         _log("Внимание: исчерпан один из стратегических ресурсов. Стабильность снизилась.")
@@ -860,6 +935,7 @@ func _refresh_ui() -> void:
         population_label.text = "Население: " + _format_number(population)
         economy_label.text = "Баланс за месяц: " + _signed(monthly_balance) + " | Технологии: " + str(_technology_count()) + "/3"
         resource_label.text = "Ресурсы: П " + str(resources["Продовольствие"]) + " | Э " + str(resources["Энергия"]) + " | М " + str(resources["Материалы"])
+    _sync_government_pickers()
     _refresh_policy_ui()
     if is_instance_valid(profile_info_label):
         var cities: int = int(buildings["Город"])
@@ -905,7 +981,9 @@ func _capture_current_country_state() -> void:
         "resources": resources.duplicate(true),
         "diplomacy_relations": diplomacy_relations.duplicate(true),
         "diplomacy_agreements": diplomacy_agreements.duplicate(true),
-        "government_policies": government_policies.duplicate(true)
+        "government_policies": government_policies.duplicate(true),
+        "tax_rate": tax_rate,
+        "budget_priority": budget_priority
     }
 
 func _new_country_state(country_name: String) -> Dictionary:
@@ -956,7 +1034,9 @@ func _new_country_state(country_name: String) -> Dictionary:
         "resources": {"Продовольствие": 500, "Энергия": 500, "Материалы": 500},
         "diplomacy_relations": {},
         "diplomacy_agreements": {},
-        "government_policies": {}
+        "government_policies": {},
+        "tax_rate": 10,
+        "budget_priority": "Сбалансированный"
     }
 
 func _activate_country_state(country_name: String) -> void:
@@ -981,6 +1061,9 @@ func _activate_country_state(country_name: String) -> void:
     diplomacy_relations = state.get("diplomacy_relations", {}).duplicate(true)
     diplomacy_agreements = state.get("diplomacy_agreements", {}).duplicate(true)
     government_policies = state.get("government_policies", {}).duplicate(true)
+    tax_rate = int(state.get("tax_rate", 10))
+    budget_priority = str(state.get("budget_priority", "Сбалансированный"))
+    _sync_government_pickers()
 
 func _save_game() -> void:
     _capture_current_country_state()
@@ -1041,7 +1124,9 @@ func _load_game() -> void:
             "resources": resources.duplicate(true),
             "diplomacy_relations": {},
             "diplomacy_agreements": {},
-            "government_policies": {}
+            "government_policies": {},
+            "tax_rate": 10,
+            "budget_priority": "Сбалансированный"
         }
     else:
         _activate_country_state(selected_country)
