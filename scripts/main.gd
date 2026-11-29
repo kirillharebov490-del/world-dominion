@@ -19,7 +19,10 @@ var log_label: RichTextLabel
 var globe: MeshInstance3D
 var borders: MeshInstance3D
 var country_picker: OptionButton
+var camera: Camera3D
 var dragging: bool = false
+var press_position: Vector2 = Vector2.ZERO
+var press_moved: bool = false
 
 func _ready() -> void:
     _make_world()
@@ -47,7 +50,7 @@ func _make_world() -> void:
     globe.material_override = material
     add_child(globe)
 
-    var camera := Camera3D.new()
+    camera = Camera3D.new()
     camera.position = Vector3(0, 0.7, 7.8)
     camera.look_at(Vector3.ZERO)
     camera.current = true
@@ -213,7 +216,7 @@ func _make_interface() -> void:
     log_panel.add_child(log_label)
 
     var hint := Label.new()
-    hint.text = "Вращение глобуса: проведите пальцем по экрану"
+    hint.text = "Проведите пальцем — вращение | Коснитесь страны — выбор"
     hint.position = Vector2(18, 175)
     root.add_child(hint)
 
@@ -387,12 +390,140 @@ func _log(message: String) -> void:
 
 func _input(event: InputEvent) -> void:
     if event is InputEventScreenTouch:
-        dragging = event.pressed
+        if event.pressed:
+            dragging = true
+            press_position = event.position
+            press_moved = false
+        else:
+            if dragging and not press_moved:
+                _select_country_at(event.position)
+            dragging = false
     elif event is InputEventScreenDrag and dragging:
+        if event.position.distance_to(press_position) > 12.0:
+            press_moved = true
         globe.rotate_y(-event.relative.x * 0.005)
         globe.rotate_x(-event.relative.y * 0.005)
-    elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-        dragging = event.pressed
+    elif event is InputEventMouseButton:
+        if event.button_index == MOUSE_BUTTON_LEFT:
+            if event.pressed:
+                dragging = true
+                press_position = event.position
+                press_moved = false
+            else:
+                if dragging and not press_moved:
+                    _select_country_at(event.position)
+                dragging = false
+        elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_UP:
+            camera.position.z = maxf(4.0, camera.position.z - 0.45)
+        elif event.pressed and event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+            camera.position.z = minf(12.0, camera.position.z + 0.45)
     elif event is InputEventMouseMotion and dragging:
+        if event.position.distance_to(press_position) > 12.0:
+            press_moved = true
         globe.rotate_y(-event.relative.x * 0.005)
         globe.rotate_x(-event.relative.y * 0.005)
+
+func _select_country_at(screen_position: Vector2) -> void:
+    var country := _find_country_at(screen_position)
+    if country.is_empty():
+        return
+    var translations := {
+        "Russia": "Российская Федерация",
+        "United States of America": "США",
+        "China": "Китай",
+        "India": "Индия",
+        "Brazil": "Бразилия",
+        "Germany": "Германия",
+        "Japan": "Япония",
+        "France": "Франция"
+    }
+    var display_name := str(translations.get(country, country))
+    selected_country = display_name
+    var found := false
+    for index in range(country_picker.item_count):
+        if country_picker.get_item_text(index) == display_name:
+            country_picker.select(index)
+            found = true
+            break
+    if not found:
+        country_picker.add_item(display_name)
+        country_picker.select(country_picker.item_count - 1)
+    _log("Выбрана страна на глобусе: " + display_name)
+    _refresh_ui()
+    _save_game()
+
+func _find_country_at(screen_position: Vector2) -> String:
+    var inverse := globe.global_transform.affine_inverse()
+    var ray_origin := inverse * camera.project_ray_origin(screen_position)
+    var ray_direction := inverse.basis * camera.project_ray_normal(screen_position)
+    var radius := 2.4
+    var a := ray_direction.dot(ray_direction)
+    var b := 2.0 * ray_origin.dot(ray_direction)
+    var c := ray_origin.dot(ray_origin) - radius * radius
+    var discriminant := b * b - 4.0 * a * c
+    if discriminant < 0.0:
+        return ""
+    var distance := (-b - sqrt(discriminant)) / (2.0 * a)
+    if distance < 0.0:
+        distance = (-b + sqrt(discriminant)) / (2.0 * a)
+    if distance < 0.0:
+        return ""
+    var hit := (ray_origin + ray_direction * distance).normalized()
+    var longitude := rad_to_deg(atan2(hit.x, hit.z))
+    var latitude := rad_to_deg(asin(clampf(hit.y, -1.0, 1.0)))
+
+    var file := FileAccess.open("res://data/world_countries.geojson", FileAccess.READ)
+    if file == null:
+        return ""
+    var parsed: Variant = JSON.parse_string(file.get_as_text())
+    if not parsed is Dictionary:
+        return ""
+    for feature in parsed.get("features", []):
+        var geometry: Dictionary = feature.get("geometry", {})
+        var geometry_type := str(geometry.get("type", ""))
+        var coordinates: Variant = geometry.get("coordinates", [])
+        var polygons: Array = []
+        if geometry_type == "Polygon":
+            polygons.append(coordinates)
+        elif geometry_type == "MultiPolygon":
+            polygons = coordinates
+        for polygon in polygons:
+            if not polygon is Array or polygon.is_empty():
+                continue
+            if not _point_in_ring(longitude, latitude, polygon[0]):
+                continue
+            var inside_hole := false
+            for hole_index in range(1, polygon.size()):
+                if _point_in_ring(longitude, latitude, polygon[hole_index]):
+                    inside_hole = true
+                    break
+            if not inside_hole:
+                return str(feature.get("properties", {}).get("ADMIN", ""))
+    return ""
+
+func _point_in_ring(longitude: float, latitude: float, ring: Array) -> bool:
+    if ring.size() < 3:
+        return false
+    var inside := false
+    var previous_index := ring.size() - 1
+    for current_index in range(ring.size()):
+        var current: Array = ring[current_index]
+        var previous: Array = ring[previous_index]
+        var x1 := float(previous[0])
+        var x2 := float(current[0])
+        while x1 - longitude > 180.0:
+            x1 -= 360.0
+        while x1 - longitude < -180.0:
+            x1 += 360.0
+        while x2 - longitude > 180.0:
+            x2 -= 360.0
+        while x2 - longitude < -180.0:
+            x2 += 360.0
+        var y1 := float(previous[1])
+        var y2 := float(current[1])
+        if (y1 > latitude) != (y2 > latitude):
+            var crossing := (x2 - x1) * (latitude - y1) / (y2 - y1) + x1
+            if longitude < crossing:
+                inside = not inside
+        previous_index = current_index
+    return inside
