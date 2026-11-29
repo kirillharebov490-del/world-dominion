@@ -415,7 +415,7 @@ func _make_interface() -> void:
     rename_city_button.pressed.connect(_rename_city)
     city_box.add_child(rename_city_button)
     var upgrade_city_button := Button.new()
-    upgrade_city_button.text = "УЛУЧШИТЬ ГОРОД — 250 казны и 100 материалов"
+    upgrade_city_button.text = "УЛУЧШИТЬ ГОРОД (цена указана в описании)"
     upgrade_city_button.pressed.connect(_upgrade_city)
     city_box.add_child(upgrade_city_button)
     var close_city_button := Button.new()
@@ -977,6 +977,20 @@ func _selected_city_index() -> int:
         return -1
     return clampi(city_picker.selected, 0, country_cities.size() - 1)
 
+func _city_upgrade_cost(level: int) -> Dictionary:
+    return {"treasury": 200 + level * 100, "materials": 60 + level * 40}
+
+func _city_specialization_bonus_text(specialization: String, level: int) -> String:
+    match specialization:
+        "Промышленный":
+            return "Бонус: +" + str(20 * level) + " к доходу"
+        "Научный":
+            return "Бонус: +" + str(2 * level) + " к науке"
+        "Сельскохозяйственный":
+            return "Бонус: +" + str(20 * level) + " к продовольствию"
+        _:
+            return "Бонус: +" + str(level) + " к стабильности"
+
 func _refresh_city_panel() -> void:
     if not is_instance_valid(city_picker):
         return
@@ -993,8 +1007,15 @@ func _refresh_city_panel() -> void:
     var index := _selected_city_index()
     var city: Dictionary = country_cities[index]
     var level := int(city.get("level", 1))
-    city_info_label.text = "Город: " + str(city.get("name", "Город")) + "\nНаселение: " + _format_number(int(city.get("population", 20000))) + "\nУровень развития: " + str(level) + "/5\nСпециализация: " + str(city.get("specialization", "Жилой")) + "\n\nБонус специализации растёт с уровнем города."
     var specialization := str(city.get("specialization", "Жилой"))
+    var bonus_text := _city_specialization_bonus_text(specialization, level)
+    var development_text := ""
+    if level < 5:
+        var upgrade_cost := _city_upgrade_cost(level)
+        development_text = "\nСледующий уровень: +" + _city_specialization_bonus_text(specialization, level + 1).replace("Бонус: ", "") + "\nЦена улучшения: " + str(upgrade_cost["treasury"]) + " казны и " + str(upgrade_cost["materials"]) + " материалов"
+    else:
+        development_text = "\nГород достиг максимального уровня."
+    city_info_label.text = "Город: " + str(city.get("name", "Город")) + "\nНаселение: " + _format_number(int(city.get("population", 20000))) + "\nУровень развития: " + str(level) + "/5\nСпециализация: " + specialization + "\n\nБонус в месяц: " + bonus_text + development_text
     for option_index in range(city_specialization_picker.item_count):
         if city_specialization_picker.get_item_text(option_index) == specialization:
             city_specialization_picker.select(option_index)
@@ -1040,11 +1061,14 @@ func _upgrade_city() -> void:
     if level >= 5:
         _log("Город уже достиг максимального уровня.")
         return
-    if treasury < 250 or int(resources["Материалы"]) < 100:
-        _log("Для улучшения нужны 250 казны и 100 материалов.")
+    var upgrade_cost := _city_upgrade_cost(level)
+    var treasury_cost := int(upgrade_cost["treasury"])
+    var materials_cost := int(upgrade_cost["materials"])
+    if treasury < treasury_cost or int(resources["Материалы"]) < materials_cost:
+        _log("Для улучшения нужны " + str(treasury_cost) + " казны и " + str(materials_cost) + " материалов.")
         return
-    treasury -= 250
-    resources["Материалы"] = int(resources["Материалы"]) - 100
+    treasury -= treasury_cost
+    resources["Материалы"] = int(resources["Материалы"]) - materials_cost
     country_cities[index]["level"] = level + 1
     _log("Город улучшен до уровня " + str(level + 1) + ".")
     _refresh_city_panel()
@@ -1125,7 +1149,7 @@ func _next_month() -> void:
             "Промышленный": city_income_bonus += 20 * level
             "Научный": city_science_bonus += 2 * level
             "Сельскохозяйственный": city_food_bonus += 20 * level
-            _: city_stability_bonus += 1 if level >= 2 else 0
+            _: city_stability_bonus += level
 
     var base_income: int = 100 + cities * 65 + factories * 95 + power_plants * 15 + _country_income_bonus() + industrial_bonus + trade_income + city_income_bonus
     var income: int = int(round(float(base_income) * (1.0 + float(tax_rate - 10) * 0.02))) + priority_income_bonus
