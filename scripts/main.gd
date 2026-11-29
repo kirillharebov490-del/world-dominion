@@ -1138,7 +1138,7 @@ func _next_month() -> void:
     population += population_growth
 
     var food_production: int = 15 + int(ceil(float(population) / 12000000.0)) + cities * 15 + city_food_bonus
-    var food_consumption: int = 10 + int(ceil(float(population) / 20000000.0))
+    var food_consumption: int = 10 + int(ceil(float(population) / 12000000.0))
     var energy_production: int = 25 + power_plants * 100
     var energy_consumption: int = 8 + cities * 5 + factories * 18 + labs * 10
     var materials_production: int = 20 + factories * 35
