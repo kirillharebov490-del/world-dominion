@@ -42,6 +42,7 @@ var diplomacy_panel: PanelContainer
 var diplomacy_target_picker: OptionButton
 var diplomacy_status_label: Label
 var resource_trade_picker: OptionButton
+var resource_trade_quote_label: Label
 var diplomacy_relations: Dictionary = {}
 var diplomacy_agreements: Dictionary = {}
 var government_policies: Dictionary = {}
@@ -330,13 +331,17 @@ func _make_interface() -> void:
     resource_trade_picker = OptionButton.new()
     for resource_name in ["Продовольствие", "Энергия", "Материалы"]:
         resource_trade_picker.add_item(resource_name)
+    resource_trade_picker.item_selected.connect(_refresh_diplomacy_ui)
     diplomacy_box.add_child(resource_trade_picker)
+    resource_trade_quote_label = Label.new()
+    resource_trade_quote_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    diplomacy_box.add_child(resource_trade_quote_label)
     var buy_resource_button := Button.new()
-    buy_resource_button.text = "КУПИТЬ 50 — 50 казны"
+    buy_resource_button.text = "КУПИТЬ 50"
     buy_resource_button.pressed.connect(_trade_resource.bind(true))
     diplomacy_box.add_child(buy_resource_button)
     var sell_resource_button := Button.new()
-    sell_resource_button.text = "ПРОДАТЬ 50 — получить 35 казны"
+    sell_resource_button.text = "ПРОДАТЬ 50"
     sell_resource_button.pressed.connect(_trade_resource.bind(false))
     diplomacy_box.add_child(sell_resource_button)
     var close_diplomacy := Button.new()
@@ -744,6 +749,19 @@ func _refresh_diplomacy_ui(_index: int = -1) -> void:
     status += "\nВаши запасы: П " + str(resources["Продовольствие"]) + " | Э " + str(resources["Энергия"]) + " | М " + str(resources["Материалы"])
     status += "\nЗапасы партнёра: П " + str(partner_resources.get("Продовольствие", 500)) + " | Э " + str(partner_resources.get("Энергия", 500)) + " | М " + str(partner_resources.get("Материалы", 500))
     diplomacy_status_label.text = status
+    if is_instance_valid(resource_trade_quote_label) and is_instance_valid(resource_trade_picker):
+        var selected_resource := resource_trade_picker.get_item_text(resource_trade_picker.selected)
+        var stock := int(partner_resources.get(selected_resource, 500))
+        var prices := _resource_market_prices(stock)
+        resource_trade_quote_label.text = "Рыночная цена за 50 ед. «" + selected_resource + "»: покупка — " + str(prices["buy"]) + " казны, продажа — " + str(prices["sell"]) + " казны. Чем меньше запас партнёра, тем выше цена."
+
+
+func _resource_market_prices(partner_stock: int) -> Dictionary:
+    var unit_price := clampf(1.0 + (500.0 - float(partner_stock)) / 500.0, 0.5, 2.0)
+    return {
+        "buy": roundi(unit_price * 50.0),
+        "sell": roundi(unit_price * 0.7 * 50.0)
+    }
 
 
 func _diplomatic_dialogue() -> void:
@@ -799,9 +817,12 @@ func _trade_resource(buy: bool) -> void:
     var partner_resources: Dictionary = partner_state.get("resources", {"Продовольствие": 500, "Энергия": 500, "Материалы": 500}).duplicate(true)
     var local_stock := int(resources.get(resource_name, 0))
     var partner_stock := int(partner_resources.get(resource_name, 0))
+    var prices := _resource_market_prices(partner_stock)
+    var buy_cost := int(prices["buy"])
+    var sell_revenue := int(prices["sell"])
     if buy:
-        if treasury < 50:
-            _log("Для покупки 50 единиц нужно 50 казны.")
+        if treasury < buy_cost:
+            _log("Недостаточно казны. Текущая цена партии: " + str(buy_cost) + ".")
             return
         if partner_stock < 50:
             _log("У торгового партнёра недостаточно выбранного ресурса.")
@@ -809,7 +830,7 @@ func _trade_resource(buy: bool) -> void:
         if local_stock > 1950:
             _log("На складе недостаточно места для партии из 50 единиц.")
             return
-        treasury -= 50
+        treasury -= buy_cost
         resources[resource_name] = local_stock + 50
         partner_resources[resource_name] = partner_stock - 50
         _log("Куплено 50 единиц ресурса «" + resource_name + "» у страны «" + target + "».")
@@ -822,8 +843,8 @@ func _trade_resource(buy: bool) -> void:
             return
         resources[resource_name] = local_stock - 50
         partner_resources[resource_name] = partner_stock + 50
-        treasury += 35
-        _log("Продано 50 единиц ресурса «" + resource_name + "» стране «" + target + "».")
+        treasury += sell_revenue
+        _log("Продано 50 единиц ресурса «" + resource_name + "» стране «" + target + "» за " + str(sell_revenue) + " казны.")
     partner_state["resources"] = partner_resources
     country_states[target] = partner_state
     _refresh_diplomacy_ui()
