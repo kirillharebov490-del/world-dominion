@@ -33,6 +33,11 @@ var city_sites: Array[Dictionary] = []
 var city_markers: Array[Node3D] = []
 var touch_points: Dictionary = {}
 var pinch_distance: float = 0.0
+var game_mode: String = "Песочница"
+var interface_root: Control
+var main_menu_panel: PanelContainer
+var menu_country_picker: OptionButton
+var continue_button: Button
 
 func _ready() -> void:
     _make_world()
@@ -41,7 +46,8 @@ func _ready() -> void:
     _load_game()
     _update_country_highlight()
     _refresh_ui()
-    _log("WORLD DOMINION запущена. Ваш прогресс сохраняется автоматически.")
+    _create_main_menu()
+    _log("WORLD DOMINION готова. Выберите режим игры.")
 
 func _make_world() -> void:
     var sphere := SphereMesh.new()
@@ -147,6 +153,7 @@ func _make_interface() -> void:
     var root := Control.new()
     root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     layer.add_child(root)
+    interface_root = root
 
     var header := PanelContainer.new()
     header.position = Vector2(18, 16)
@@ -223,6 +230,11 @@ func _make_interface() -> void:
     load_button.text = "ЗАГРУЗИТЬ СОХРАНЕНИЕ"
     load_button.pressed.connect(_load_game)
     box.add_child(load_button)
+
+    var menu_button := Button.new()
+    menu_button.text = "ГЛАВНОЕ МЕНЮ"
+    menu_button.pressed.connect(_show_main_menu)
+    box.add_child(menu_button)
 
     profile_panel = PanelContainer.new()
     profile_panel.position = Vector2(350, 185)
@@ -552,7 +564,7 @@ func _country_income_bonus() -> int:
 func _refresh_ui() -> void:
     if is_instance_valid(treasury_label):
         treasury_label.text = "Казна: " + str(treasury) + "   Наука: " + str(science)
-        status_label.text = selected_country + " | " + _month_name(month) + " " + str(year) + " | Стабильность: " + str(stability) + "%"
+        status_label.text = selected_country + " | " + game_mode + " | " + _month_name(month) + " " + str(year) + " | Стабильность: " + str(stability) + "%"
         population_label.text = "Население: " + _format_number(population)
         economy_label.text = "Баланс за месяц: " + _signed(monthly_balance) + " | Технологии: " + str(_technology_count()) + "/3"
         resource_label.text = "Ресурсы: П " + str(resources["Продовольствие"]) + " | Э " + str(resources["Энергия"]) + " | М " + str(resources["Материалы"])
@@ -678,6 +690,7 @@ func _save_game() -> void:
     save.set_value("world", "month", month)
     save.set_value("world", "year", year)
     save.set_value("world", "selected_country", selected_country)
+    save.set_value("world", "game_mode", game_mode)
     save.set_value("world", "monthly_balance", monthly_balance)
     save.set_value("world", "buildings", buildings)
     save.set_value("world", "technologies", technologies)
@@ -703,6 +716,7 @@ func _load_game() -> void:
     month = int(save.get_value("world", "month", month))
     year = int(save.get_value("world", "year", year))
     selected_country = str(save.get_value("world", "selected_country", selected_country))
+    game_mode = str(save.get_value("world", "game_mode", "Песочница"))
     monthly_balance = int(save.get_value("world", "monthly_balance", monthly_balance))
     var saved_technologies: Dictionary = save.get_value("world", "technologies", technologies)
     for key in technologies.keys():
@@ -745,6 +759,111 @@ func _load_game() -> void:
             country_picker.select(country_picker.item_count - 1)
     _refresh_ui()
     _log("Сохранение загружено.")
+
+func _create_main_menu() -> void:
+    main_menu_panel = PanelContainer.new()
+    main_menu_panel.anchor_left = 0.5
+    main_menu_panel.anchor_right = 0.5
+    main_menu_panel.anchor_top = 0.5
+    main_menu_panel.anchor_bottom = 0.5
+    main_menu_panel.offset_left = -250
+    main_menu_panel.offset_right = 250
+    main_menu_panel.offset_top = -245
+    main_menu_panel.offset_bottom = 245
+    main_menu_panel.z_index = 20
+    interface_root.add_child(main_menu_panel)
+
+    var menu_box := VBoxContainer.new()
+    menu_box.add_theme_constant_override("separation", 12)
+    main_menu_panel.add_child(menu_box)
+
+    var menu_title := Label.new()
+    menu_title.text = "WORLD DOMINION"
+    menu_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    menu_title.add_theme_font_size_override("font_size", 32)
+    menu_box.add_child(menu_title)
+
+    var subtitle := Label.new()
+    subtitle.text = "СТРАТЕГИЯ. ЗЕМЛЯ. ТВОЁ РЕШЕНИЕ."
+    subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    menu_box.add_child(subtitle)
+
+    var mode_title := Label.new()
+    mode_title.text = "ВЫБЕРИТЕ РЕЖИМ"
+    mode_title.add_theme_font_size_override("font_size", 18)
+    menu_box.add_child(mode_title)
+
+    var campaign_button := Button.new()
+    campaign_button.text = "КАМПАНИЯ — современный мир"
+    campaign_button.custom_minimum_size = Vector2(0, 52)
+    campaign_button.pressed.connect(_start_new_game.bind("Кампания"))
+    menu_box.add_child(campaign_button)
+
+    var sandbox_button := Button.new()
+    sandbox_button.text = "ПЕСОЧНИЦА — свободная игра"
+    sandbox_button.custom_minimum_size = Vector2(0, 52)
+    sandbox_button.pressed.connect(_start_new_game.bind("Песочница"))
+    menu_box.add_child(sandbox_button)
+
+    var country_title := Label.new()
+    country_title.text = "СТРАНА ДЛЯ НОВОЙ ИГРЫ"
+    menu_box.add_child(country_title)
+
+    menu_country_picker = OptionButton.new()
+    for country in ["Российская Федерация", "США", "Китай", "Индия", "Бразилия", "Германия", "Япония", "Франция"]:
+        menu_country_picker.add_item(country)
+    menu_country_picker.select(0)
+    menu_box.add_child(menu_country_picker)
+
+    continue_button = Button.new()
+    continue_button.text = "ПРОДОЛЖИТЬ СОХРАНЕНИЕ"
+    continue_button.custom_minimum_size = Vector2(0, 46)
+    continue_button.pressed.connect(_continue_game)
+    menu_box.add_child(continue_button)
+
+    var save_check := ConfigFile.new()
+    continue_button.visible = save_check.load("user://world_dominion_save.cfg") == OK
+
+    var footer := Label.new()
+    footer.text = "Прогресс сохраняется автоматически"
+    footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    menu_box.add_child(footer)
+
+
+func _start_new_game(mode: String) -> void:
+    game_mode = mode
+    selected_country = menu_country_picker.get_item_text(menu_country_picker.selected)
+    month = 1
+    year = 2026
+    country_states.clear()
+    city_sites.clear()
+    _rebuild_city_markers()
+    _activate_country_state(selected_country)
+    for index in range(country_picker.item_count):
+        if country_picker.get_item_text(index) == selected_country:
+            country_picker.select(index)
+            break
+    _update_country_highlight()
+    _refresh_ui()
+    main_menu_panel.visible = false
+    _log("Начата новая игра: " + game_mode + ". Страна: " + selected_country + ".")
+    _save_game()
+
+
+func _continue_game() -> void:
+    _load_game()
+    _update_country_highlight()
+    _refresh_ui()
+    main_menu_panel.visible = false
+    _log("Продолжена сохранённая игра: " + game_mode + ".")
+
+
+func _show_main_menu() -> void:
+    if is_instance_valid(main_menu_panel):
+        main_menu_panel.visible = true
+        var save_check := ConfigFile.new()
+        continue_button.visible = save_check.load("user://world_dominion_save.cfg") == OK
+
 
 func _log(message: String) -> void:
     if is_instance_valid(log_label):
