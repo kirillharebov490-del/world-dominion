@@ -1,0 +1,4 @@
+# Godot cache, builds and the map downloaded before a build (see README)
+.godot/
+build/
+data/

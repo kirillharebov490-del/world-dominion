@@ -6,11 +6,14 @@ config/name="WORLD DOMINION"
 run/main_scene="res://Main.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 config/description="A turn-based global strategy prototype."
+config/icon="res://icon.svg"
+config/quit_on_go_back=false
 
 [display]
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
 
 [rendering]
 renderer/rendering_method="gl_compatibility"
