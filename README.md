@@ -17,6 +17,19 @@
 
 GitHub Actions проверяет проект Godot и экспортирует debug APK для Android. APK публикуется как артефакт успешного запуска workflow.
 
+### Локальная сборка
+
+Нужны Godot 4.4.1 с шаблонами экспорта, JDK 17 или новее и Android SDK (`platform-tools`, `build-tools`). Пути к JDK, SDK и отладочному ключу задаются в настройках редактора: Export → Android.
+
+```bash
+mkdir -p data build
+wget https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_admin_0_countries.geojson -O data/world_countries.geojson
+godot --headless --path . -s tests/smoke_test.gd
+godot --headless --path . --export-debug "Android" build/world-dominion-debug.apk
+```
+
+`tests/smoke_test.gd` запускает игру без окна и проверяет её настоящими касаниями: выбор стран, жесты, панели на разных экранах, экономику, сохранение. При ошибке код возврата — 1.
+
 ## Географические данные
 
 Границы государств загружаются из Natural Earth, слой Admin-0 Countries (50m), в формате GeoJSON. Данные используются для отображения контуров стран на глобусе. Границы отражают картографическую трактовку Natural Earth и не являются политическим заявлением.
